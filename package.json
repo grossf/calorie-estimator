@@ -11,7 +11,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc -b",
     "build": "tsc -b",
-    "demo": "npm run demo -w @kcal/core"
+    "demo": "npm run demo -w @kcal/core",
+    "seed": "npm run build -w @kcal/core && node packages/server/src/seed.ts",
+    "show-day": "npm run build -w @kcal/core && node packages/server/src/show-day.ts"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",

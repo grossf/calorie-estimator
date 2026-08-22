@@ -134,15 +134,15 @@ item's band.
 
 ## Stage 2 — database, migrations, repositories
 
-- [ ] Migration runner on `PRAGMA user_version`; `migrations/001_init.sql` with the
+- [x] Migration runner on `PRAGMA user_version`; `migrations/001_init.sql` with the
       full schema including the Stage 0 deltas and CHECK constraints
-- [ ] Connection helper applying `journal_mode = WAL` + `foreign_keys = ON` **on
+- [x] Connection helper applying `journal_mode = WAL` + `foreign_keys = ON` **on
       every connection** (better-sqlite3 does not do this for you)
-- [ ] Repository functions: users, entries-by-day, meals, analyses
-- [ ] `resolveDay(userId, date)` — loads rows, maps to core's input shape, calls
+- [x] Repository functions: users, entries-by-day, meals, analyses
+- [x] `resolveDay(userId, date)` — loads rows, maps to core's input shape, calls
       `combineDay`. This is the only place DB rows become kcal.
-- [ ] `npm run seed` — a fixture user with three days spanning all three entry types
-- [ ] Integration tests against a temp DB file:
+- [x] `npm run seed` — a fixture user with three days spanning all three entry types
+- [x] Integration tests against a temp DB file:
   - **meal propagation:** edit a meal's base → every non-pinned entry changes,
     across multiple dates; pinned entries do not
   - portion stays per-entry through a meal edit

@@ -85,6 +85,7 @@ built frontend as static files from the same process. No second service.
 - Lint/typecheck: `npm run typecheck` (`tsc -b`). Linter: TBD (Stage 3)
 - Dev server: `TBD`
 - Demo the kcal math: `npm run demo -w @kcal/core`
+- Seed a fixture DB: `npm run seed`; inspect a day: `npm run show-day 2026-08-20`
 
 ## Working agreement
 

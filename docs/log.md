@@ -147,3 +147,83 @@ Stages 0/7 corrected; Stage 7 gained a capability-lookup item.
   `demo.ts`. It does not reach `kcal.ts`.
 - `@kcal/core` exports from `dist/`, so Stages 2–3 must run `npm run build`
   before importing it under plain Node. Verified working.
+
+---
+
+## Stage 2 — database, migrations, repositories
+
+**2026-08-22**
+
+### Built
+
+- `@kcal/server` workspace (better-sqlite3 12, `@types/better-sqlite3`). Depends
+  on `@kcal/core`; nothing in it does kcal arithmetic.
+- `migrations/001_init.sql` — the full v1 schema, spec §1 plus the Stage 0
+  deltas. Applied by `src/db/migrate.ts`, a `PRAGMA user_version` runner over
+  numbered files. Each file runs inside its own transaction *together with* the
+  version bump, so a half-applied migration cannot leave a version claiming work
+  that was rolled back.
+- `src/db/connect.ts` — the only way a connection is opened. `journal_mode = WAL`
+  and `foreign_keys = ON` on every one. `resolveDatabasePath` honours
+  `KCAL_DB_PATH`, then spec §6's `DATABASE_URL=sqlite:////data/app.db`, then
+  `data/app.db`.
+- Repositories: `users`, `analyses` (+ `analysis_runs`), `meals`, `entries`,
+  `corrections`. Rows are snake_case, matching the columns exactly.
+- `src/resolve-day.ts` — the only place a DB row becomes a calorie. Two queries
+  build the `ResolutionContext`, then core does the rest.
+- `npm run seed` / `npm run show-day <date>`. Seed writes one user, four
+  analyses, two meals and three days spanning all three entry types, including a
+  pinned meal entry and a fractional portion.
+- 41 new tests (103 total) across `db.test.ts`, `constraints.test.ts`,
+  `resolve-day.test.ts`, `seed.test.ts`, all against temp-file databases.
+
+### Decided, and why
+
+- **Rows stay snake_case; only `resolve-day.ts` speaks camelCase.** Core's input
+  shapes are camelCase and spec §3's JSON is snake_case. Keeping the DB
+  convention all the way to the API boundary means there is exactly one mapping
+  layer, and it is the one place the "no kcal math anywhere else" rule has to
+  hold.
+- **Temp *files*, not `:memory:`, in tests.** WAL is a no-op on an in-memory
+  database, and "WAL is actually on" is one of the things this stage owes.
+- **Root `vitest.config.ts` aliases `@kcal/core` to its source.** The package
+  resolves to `dist/` for real consumers, so without the alias a stale build
+  would let server tests pass against yesterday's arithmetic. `npm run seed` and
+  `npm run show-day` build core first, since plain Node does use `dist/`.
+- **`seedDatabase(db)` is exported and the CLI is guarded.** The plan's verify
+  step is "a total that matches a hand calculation"; `seed.test.ts` asserts that
+  total rather than leaving it to be eyeballed. The hand calculation is written
+  out in `seed.ts` beside the data it describes.
+- **`esModuleInterop: true`** added to `tsconfig.base.json` for better-sqlite3's
+  `export =`. Affects core's build too; core imports nothing, so it is inert there.
+
+### Guessed / flagged
+
+- **`macros.totalKcal` is the sum of likely values, not the day total.** The
+  seed day is 2,950 by the first measure and 2,960 by the second — PERT's mean
+  is not the sum of the likelies once a range is asymmetric. Both numbers are
+  right; they answer different questions, and macro *coverage* is a share of the
+  former. Caught by a failing test whose expectation had conflated them. Stage 9
+  must not render `coveredKcal / totals.total`.
+- **CHECK constraints beyond the four the plan named.** Added: `portion > 0`;
+  override columns all-NULL or all-set; `kcal_min <= kcal_likely <= kcal_max` on
+  both `entries` and `analyses`; `slot`/`slot_guess`/`confidence`/`mode`/`locale`
+  enumerations; `log_date LIKE '____-__-__'`. The first two close gaps Stage 1's
+  log flagged as deferred — a negative portion producing negative kcal, and a
+  legacy likely with null bounds. `log_date` is a shape check only; it does not
+  reject 2026-13-45.
+- **Seed password hash is the literal `!no-password-until-stage-3`.** No verifier
+  will accept it. Argon2id arrives in Stage 3; seeded data is for reading.
+- **`mealImpact()` written early**, in `meals.ts`, because the counts are one
+  query over columns this stage already owns. Stage 5 wires it to `/impact`.
+  Untested beyond compiling — it is not a Stage 2 deliverable.
+
+### Gaps
+
+- No HTTP anywhere yet. `resolveDay` returns a shape close to what
+  `GET /api/days/:date` needs but does not include the user's target — Stage 4
+  joins that on.
+- `corrections` has a repository and a constraint test, but nothing writes to it
+  yet; the rules in plan.md → Decisions are enforced at Stage 4's PATCH.
+- `nextPosition()` and `listEntriesByRange()` exist unused, for Stages 4 and 8.
+- `CLAUDE.md` → Commands: linter still TBD (Stage 3), dev server TBD (Stage 9).
