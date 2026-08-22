@@ -222,7 +222,7 @@ export function resolveEntry(entry: EntryInput, context: ResolutionContext = {})
   if (override != null) {
     // The override wins even if the source has since gone missing, so this
     // lookup is allowed to fail — it only exists to scale the macros.
-    let source: SourceBase | null = null;
+    let source: SourceBase | null;
     try {
       source = lookupSource(entry, context);
     } catch {

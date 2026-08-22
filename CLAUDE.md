@@ -82,8 +82,11 @@ built frontend as static files from the same process. No second service.
 
 <!-- fill these in once scaffolded, then keep them accurate -->
 - Test: `npm test` (Vitest, from the repo root; `npm run test:watch` to watch)
-- Lint/typecheck: `npm run typecheck` (`tsc -b`). Linter: TBD (Stage 3)
-- Dev server: `TBD`
+- Lint/typecheck: `npm run lint` (ESLint 10 flat config, not type-aware) and
+  `npm run typecheck` (`tsc -b`). `npm run lint:fix` autofixes.
+- API dev server: `npm run dev` (watch) / `npm run start`. Needs `SESSION_SECRET`
+  (32+ chars) plus `ADMIN_USER`/`ADMIN_PASSWORD` on an empty DB. Web dev server:
+  TBD (Stage 9)
 - Demo the kcal math: `npm run demo -w @kcal/core`
 - Seed a fixture DB: `npm run seed`; inspect a day: `npm run show-day 2026-08-20`
 

@@ -156,12 +156,12 @@ whose total matches a hand calculation.
 
 ## Stage 3 — server, sessions, auth
 
-- [ ] Fastify app, JSON error envelope, request logging to stdout
-- [ ] Argon2id hashing (`@node-rs/argon2`); first-boot admin from `ADMIN_USER` /
+- [x] Fastify app, JSON error envelope, request logging to stdout
+- [x] Argon2id hashing (`@node-rs/argon2`); first-boot admin from `ADMIN_USER` /
       `ADMIN_PASSWORD` when the users table is empty
-- [ ] Signed cookie sessions (`@fastify/cookie`), auth decorator, `401` shape
-- [ ] `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`, `PATCH /api/me`
-- [ ] Tests: first-boot creation, wrong password, missing cookie → 401, tampered
+- [x] Signed cookie sessions (`@fastify/cookie`), auth decorator, `401` shape
+- [x] `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`, `PATCH /api/me`
+- [x] Tests: first-boot creation, wrong password, missing cookie → 401, tampered
       cookie → 401, PATCH rejects unknown fields
 
 **Verify:** curl login → cookie → `/api/me` returns the user; `/api/me` without a

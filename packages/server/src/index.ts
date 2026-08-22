@@ -10,6 +10,21 @@ export * from './repositories/meals.ts';
 export * from './repositories/types.ts';
 export * from './repositories/users.ts';
 
+export { ensureFirstBootAdmin, type FirstBootResult } from './auth/bootstrap.ts';
+export { hashPassword, verifyPassword } from './auth/password.ts';
+
+export { buildApp, requireUser, type AppOptions } from './http/app.ts';
+export { ApiError, type ErrorCode, type ErrorEnvelope } from './http/errors.ts';
+export { toPublicUser, type PublicUser } from './http/serialize.ts';
+export {
+  SESSION_COOKIE,
+  SESSION_MAX_AGE_SECONDS,
+  decodeSession,
+  encodeSession,
+  type Session,
+} from './http/session.ts';
+export { main } from './main.ts';
+
 export {
   loadResolutionContext,
   resolveDay,

@@ -227,3 +227,109 @@ Stages 0/7 corrected; Stage 7 gained a capability-lookup item.
   yet; the rules in plan.md → Decisions are enforced at Stage 4's PATCH.
 - `nextPosition()` and `listEntriesByRange()` exist unused, for Stages 4 and 8.
 - `CLAUDE.md` → Commands: linter still TBD (Stage 3), dev server TBD (Stage 9).
+
+---
+
+## Stage 3 — server, sessions, auth
+
+**2026-08-22**
+
+### Built
+
+- Fastify 5 app (`src/http/app.ts`), built from an already-open `Database`
+  rather than opening one itself — tests hand it a temp file, `main.ts` keeps
+  ownership of the connection. Pino request logging to stdout by default,
+  `logger: false` in tests.
+- One error envelope for the whole API (`src/http/errors.ts`):
+  `{ error: { code, message, details? } }`. `details` appears only on validation
+  failures. Codes: `bad_request`, `unauthorized`, `invalid_credentials`,
+  `forbidden`, `not_found`, `conflict`, `internal_error`. 404 and unexpected
+  throws go through the same shape; the 500 branch logs the real error and
+  returns a generic message.
+- Argon2id via `@node-rs/argon2` (`src/auth/password.ts`), OWASP defaults
+  written out explicitly (19 MiB / t=2 / p=1). `verifyPassword` never throws.
+- First-boot admin (`src/auth/bootstrap.ts`): keyed on `countUsers() === 0`, so
+  it is idempotent and never resets an existing admin's password from the env.
+- Stateless signed cookie sessions (`src/http/session.ts`): `kcal_session` =
+  `<user_id>.<issued_at>`, HMAC-signed by `@fastify/cookie`, `HttpOnly`,
+  `SameSite=Lax`, `Max-Age` one year, **no `Secure`** (spec §0.1). `authenticate`
+  decorator + `requireUser()` narrowing helper.
+- `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/me`,
+  `PATCH /api/me`. `toPublicUser` (`src/http/serialize.ts`) has no
+  `password_hash` field, so no route can leak it by forgetting to strip it.
+- `src/main.ts` — open → migrate → first-boot → listen on `0.0.0.0:8080`
+  (`PORT` overrides), SIGINT/SIGTERM close the app then the DB.
+- ESLint 10 flat config at the repo root; `npm run lint` / `lint:fix`.
+  `npm run dev` (watch) and `npm run start` for the API.
+- 33 new tests (136 total) in `src/http/auth.test.ts`, written and run red
+  first, driven through `app.inject()` against a temp-file DB.
+
+### Decided, and why
+
+- **The session cookie is re-resolved to a `UserRow` on every request.** One
+  indexed PK read, and it is what makes deleting a user actually revoke their
+  sessions — a stateless cookie otherwise stays valid for a year against an
+  account that no longer exists. Tested.
+- **`issued_at` is checked server-side, not just via `Max-Age`.** `Max-Age` is a
+  request the browser is free to ignore; the age check is the one that binds.
+- **`invalid_credentials` is a separate code from `unauthorized`** so the
+  frontend can tell "wrong password" from "you were logged out" — but the *body*
+  for an unknown username and a wrong password is byte-identical, and an unknown
+  username burns an Argon2 verify against a dummy hash so the latencies match.
+  No user enumeration. (Rate limiting stays deferred to spec §9.)
+- **`PATCH /api/me` is `additionalProperties: false`.** `updateUser` will happily
+  set `is_admin` or `password_hash`; the schema whitelist is the only thing
+  stopping self-promotion, so there is a test firing `{is_admin: true}` at it.
+- **`GET /api/me` returns `{ user: {...} }` with settings on the user object.**
+  Spec §3 says "user, settings, target"; `locale` and `daily_target_kcal` are
+  columns on `users`, so a separate settings envelope would only be a second
+  shape to keep in sync.
+- **Booting with an empty users table and no `ADMIN_USER`/`ADMIN_PASSWORD`
+  throws.** There is no registration and no reset flow, so that combination is
+  an app nobody can ever log into. Fail at boot, not with 401s.
+- **`SESSION_SECRET` must be ≥ 32 chars**, enforced in `main.ts` only — tests and
+  future embedders pass whatever they like to `buildApp`.
+- **Linter: ESLint flat config, deliberately not type-aware.** `tsc -b` already
+  type-checks the same files; a type-aware lint pass would double the cost to
+  re-report the same errors. Rules beyond recommended: `eqeqeq` (null-tolerant),
+  `no-console` (off in `demo`/`seed`/`show-day`/`main`), `_`-prefixed unused.
+
+### Guessed / flagged
+
+- **The error envelope shape is invented.** Spec §3 says "JSON in/out" and the
+  plan says "JSON error envelope" and "`401` shape" without defining either.
+  `{ error: { code, message, details? } }` is the contract from here on; Stage 9's
+  API client will branch on `code`.
+- **`daily_target_kcal` is bounded 500–20000** in the patch schema. A typo guard,
+  not a judgement — but it is a number nobody specified.
+- **`display_name` is capped at 80 chars**, also unspecified.
+- **`POST /api/auth/logout` does not require a session** and always 200s.
+  Clearing a cookie you may not have is harmless and 401-ing a logout is a
+  nuisance with no security value.
+- **`Algorithm.Argon2id` is written as the literal `2`.** `@node-rs/argon2`
+  declares it as a `const enum`, which `isolatedModules` erases — importing it as
+  a value yields `{}`. The test asserts the hash starts with `$argon2id$`.
+- **One Stage 1 line changed to satisfy the new linter**: `kcal.ts`'s
+  `let source: SourceBase | null = null` lost its redundant initializer
+  (`no-useless-assignment`). No behaviour change.
+- `buildApp` registers routes; a test that needs a throwing route builds its own
+  instance, because Fastify closes route registration at `ready()`.
+
+### Verified
+
+`npm test` 136 passed, `npm run typecheck` clean, `npm run lint` clean. Curl
+session against a real listener on `:8099`: `/api/me` without a cookie → 401
+envelope; login → 200 + `set-cookie: kcal_session=…; Max-Age=31536000; Path=/;
+HttpOnly; SameSite=Lax` (no `Secure`); `/api/me` with the cookie → the user;
+`PATCH` with `{is_admin:true}` → 400; wrong password → `invalid_credentials`.
+
+### Gaps
+
+- No `/api/days`, `/api/entries`, `/api/meals`, `/api/analyze` yet — Stages 4–6.
+  `resolveDay` still has no HTTP surface and `/api/me` does not yet feed a day
+  view its target.
+- Admin routes (`/api/admin/users`) are Stage 14; `userHasData()` and its 409
+  rule exist in the repository but nothing calls them.
+- Sessions cannot be revoked en masse except by rotating `SESSION_SECRET`, which
+  logs everyone out. Acceptable for 2–5 users on a LAN.
+- `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
