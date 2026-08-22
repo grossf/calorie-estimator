@@ -317,9 +317,16 @@ opposite — bracket roughly the 10th and 90th percentile — and a p10–p90 sp
 2 × 1.2816 = 2.56 σ. Dividing by 6 understates every item's σ by a factor of 2.34,
 and no value of `CORRELATION_FACTOR` repairs that.
 
+The constant is **2.56 exactly**, not the unrounded 2.5631. `2 × 1.2815515655 =
+2.5631031…`; the third significant digit is noise next to a `CORRELATION_FACTOR`
+that is an admitted fudge and an underlying estimate good to about ±30%, so the
+round number wins. It shifts a day's σ by ~0.4 kcal, which is occasionally enough
+to move a *displayed* bound by one — see the worked example below. Do not
+"correct" the constant to 2.5631 to make a printed number match.
+
 The failure is visible in one example. Five items of 400/550/700 each, an item band
 300 wide: with `/6` the whole day comes back 2605–2895, a band **291 wide — narrower
-than any single one of its five items**. With `/2.56` it comes back 2410–3090, 680
+than any single one of its five items**. With `/2.56` it comes back 2409–3091, 682
 wide, which sits sensibly between the independent-error and fully-correlated bounds.
 The two divisors encode different claims about what `kcal_min`/`kcal_max` mean; only
 one of them matches the prompt. Displayed day ranges are correspondingly ~2.3× wider

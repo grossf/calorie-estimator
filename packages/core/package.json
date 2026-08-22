@@ -1,0 +1,23 @@
+{
+  "name": "@kcal/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure kcal arithmetic and entry resolution. No I/O, no dependencies.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "demo": "node src/demo.ts",
+    "test": "vitest run"
+  }
+}

@@ -81,9 +81,10 @@ built frontend as static files from the same process. No second service.
 ## Commands
 
 <!-- fill these in once scaffolded, then keep them accurate -->
-- Test: `TBD`
-- Lint/typecheck: `TBD`
+- Test: `npm test` (Vitest, from the repo root; `npm run test:watch` to watch)
+- Lint/typecheck: `npm run typecheck` (`tsc -b`). Linter: TBD (Stage 3)
 - Dev server: `TBD`
+- Demo the kcal math: `npm run demo -w @kcal/core`
 
 ## Working agreement
 

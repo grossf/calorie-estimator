@@ -108,22 +108,22 @@ the spec as written.
 
 Nothing else. No DB, no HTTP, no framework. Pure functions over plain objects.
 
-- [ ] Workspace skeleton: root `package.json` with workspaces, `@kcal/core`, tsconfig, Vitest
-- [ ] **Tests first** (`core/src/kcal.test.ts`), table-driven:
+- [x] Workspace skeleton: root `package.json` with workspaces, `@kcal/core`, tsconfig, Vitest
+- [x] **Tests first** (`core/src/kcal.test.ts`), table-driven:
   - every resolution branch: override / meal×portion / analyzed×portion
   - pinned meal entry ignores a changed meal base
   - partial override scales min/max around the new likely, preserving width
   - manual single number → point estimate, σ = 0
   - fall-through cases throw `UnresolvableEntryError`
   - `pert()` against hand-computed values
-  - the worked five-item example: 5 × (400/550/700) → 2750 (2410–3090)
+  - the worked five-item example: 5 × (400/550/700) → 2750 (2409–3091)
   - empty day → (0, 0, 0), not a crash
   - properties: total mean = sum of item means; adding an entry never narrows the
     band; result is permutation-invariant
   - rolling average over a gapped series skips null days and averages σs
-- [ ] Implement `resolveEntry`, `applyOverride`, `scale`, `pert`, `combineDay`,
+- [x] Implement `resolveEntry`, `applyOverride`, `scale`, `pert`, `combineDay`,
       `rollingAverage`, `sumMacros`, and the two constants
-- [ ] `npm run demo -w @kcal/core` — prints the five-item worked example
+- [x] `npm run demo -w @kcal/core` — prints the five-item worked example
 
 **Verify:** `npm test` green; demo output shows a day band wider than any single
 item's band.
