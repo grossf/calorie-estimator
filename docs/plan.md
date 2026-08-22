@@ -175,15 +175,15 @@ cookie returns 401.
 Deliberately no analyses and no meals yet — this stage proves the spine in
 isolation.
 
-- [ ] `GET /api/days/:date` → resolved entries, totals, macros + coverage, target
-- [ ] `POST /api/entries` (single and array), `PATCH /api/entries/:id`,
+- [x] `GET /api/days/:date` → resolved entries, totals, macros + coverage, target
+- [x] `POST /api/entries` (single and array), `PATCH /api/entries/:id`,
       `DELETE /api/entries/:id`
-- [ ] `PATCH` writes a `corrections` row per the rules in Decisions
-- [ ] Reordering via `position`; `log_date` is patchable
-- [ ] `POST /api/days/:date/copy-from` (append semantics)
-- [ ] HTTP-level tests: build a day from manual entries, edit, reorder, move an
+- [x] `PATCH` writes a `corrections` row per the rules in Decisions
+- [x] Reordering via `position`; `log_date` is patchable
+- [x] `POST /api/days/:date/copy-from` (append semantics)
+- [x] HTTP-level tests: build a day from manual entries, edit, reorder, move an
       entry to the previous day, copy a day, assert totals at each step
-- [ ] Cross-user isolation test: user A cannot read or patch user B's entries
+- [x] Cross-user isolation test: user A cannot read or patch user B's entries
 
 **Verify:** a scripted curl session builds and mutates a day; totals match `@kcal/core`.
 

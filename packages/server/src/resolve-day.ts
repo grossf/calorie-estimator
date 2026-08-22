@@ -16,6 +16,7 @@ import {
   type KcalRange,
   type MacroContribution,
   type MacroTotals,
+  type Macros,
   type MealBase,
   type ResolutionContext,
 } from '@kcal/core';
@@ -57,7 +58,7 @@ export interface ResolvedDay {
   macros: MacroTotals;
 }
 
-function toEntryInput(row: EntryRow): EntryInput {
+export function toEntryInput(row: EntryRow): EntryInput {
   return {
     id: row.id,
     sourceType: row.source_type,
@@ -129,45 +130,79 @@ function labelFor(row: EntryRow, loaded: LoadedContext): string | null {
   }
 }
 
-export function resolveDay(db: Database, userId: number, date: LogDate): ResolvedDay {
-  const rows = listEntriesByDay(db, userId, date);
+/**
+ * The API shape plus the macro object core produced. `sumMacros` distinguishes
+ * "no macros at all" from "macros that happen to be zero", and that distinction
+ * does not survive the flattening into three nullable columns — so the day
+ * arithmetic reads it from here rather than from the serialised entry.
+ */
+interface ResolvedRow {
+  entry: ResolvedDayEntry;
+  macros: Macros | null;
+}
+
+function toResolvedRow(row: EntryRow, loaded: LoadedContext): ResolvedRow {
+  const resolved = resolveEntry(toEntryInput(row), loaded.context);
+
+  const entry: ResolvedDayEntry = {
+    id: row.id,
+    log_date: row.log_date,
+    slot: row.slot,
+    position: row.position,
+    source_type: row.source_type,
+    analysis_id: row.analysis_id,
+    meal_id: row.meal_id,
+    portion: row.portion,
+    note: row.note,
+    label: labelFor(row, loaded),
+    kcal_min: resolved.min,
+    kcal_likely: resolved.likely,
+    kcal_max: resolved.max,
+    protein_g: resolved.macros?.proteinG ?? null,
+    carbs_g: resolved.macros?.carbsG ?? null,
+    fat_g: resolved.macros?.fatG ?? null,
+    overridden: resolved.overridden,
+    pinned: resolved.overridden && row.source_type !== 'manual',
+  };
+
+  return { entry, macros: resolved.macros };
+}
+
+function resolveRows(db: Database, rows: readonly EntryRow[]): ResolvedRow[] {
   const loaded = loadResolutionContext(db, rows);
+  return rows.map((row) => toResolvedRow(row, loaded));
+}
 
-  const entries: ResolvedDayEntry[] = [];
-  const ranges: KcalRange[] = [];
-  const contributions: MacroContribution[] = [];
+/**
+ * Resolve an arbitrary set of entry rows — not necessarily one day's worth.
+ * `POST` and `PATCH` answer with the rows they touched, and those can span
+ * dates, so the loading is shared but the day arithmetic is not.
+ */
+export function resolveEntryRows(db: Database, rows: readonly EntryRow[]): ResolvedDayEntry[] {
+  return resolveRows(db, rows).map((resolved) => resolved.entry);
+}
 
-  for (const row of rows) {
-    const resolved = resolveEntry(toEntryInput(row), loaded.context);
+/** One row, for the single-entry responses. */
+export function resolveEntryRow(db: Database, row: EntryRow): ResolvedDayEntry {
+  return resolveEntryRows(db, [row])[0]!;
+}
 
-    ranges.push({ min: resolved.min, likely: resolved.likely, max: resolved.max });
-    contributions.push({ likely: resolved.likely, macros: resolved.macros });
+export function resolveDay(db: Database, userId: number, date: LogDate): ResolvedDay {
+  const resolved = resolveRows(db, listEntriesByDay(db, userId, date));
 
-    entries.push({
-      id: row.id,
-      log_date: row.log_date,
-      slot: row.slot,
-      position: row.position,
-      source_type: row.source_type,
-      analysis_id: row.analysis_id,
-      meal_id: row.meal_id,
-      portion: row.portion,
-      note: row.note,
-      label: labelFor(row, loaded),
-      kcal_min: resolved.min,
-      kcal_likely: resolved.likely,
-      kcal_max: resolved.max,
-      protein_g: resolved.macros?.proteinG ?? null,
-      carbs_g: resolved.macros?.carbsG ?? null,
-      fat_g: resolved.macros?.fatG ?? null,
-      overridden: resolved.overridden,
-      pinned: resolved.overridden && row.source_type !== 'manual',
-    });
-  }
+  const ranges: KcalRange[] = resolved.map(({ entry }) => ({
+    min: entry.kcal_min,
+    likely: entry.kcal_likely,
+    max: entry.kcal_max,
+  }));
+  const contributions: MacroContribution[] = resolved.map(({ entry, macros }) => ({
+    likely: entry.kcal_likely,
+    macros,
+  }));
 
   return {
     date,
-    entries,
+    entries: resolved.map(({ entry }) => entry),
     totals: combineDay(ranges),
     macros: sumMacros(contributions),
   };

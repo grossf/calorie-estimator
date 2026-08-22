@@ -19,6 +19,8 @@ import Fastify, {
 
 import { ApiError } from './errors.ts';
 import { authRoutes } from './routes/auth.ts';
+import { dayRoutes } from './routes/days.ts';
+import { entryRoutes } from './routes/entries.ts';
 import { meRoutes } from './routes/me.ts';
 import { SESSION_COOKIE, decodeSession } from './session.ts';
 import { getUser, type UserRow } from '../repositories/users.ts';
@@ -68,7 +70,14 @@ export function buildApp(options: AppOptions): FastifyInstance {
     logger: options.logger ?? { level: process.env.LOG_LEVEL ?? 'info' },
     // Spec §3 is JSON in / JSON out; an unknown key is a client bug worth a 400
     // rather than something to silently drop.
-    ajv: { customOptions: { removeAdditional: false, allErrors: true } },
+    //
+    // `coerceTypes: false` overrides a Fastify default, and it matters more here
+    // than in most apps: AJV's coercion table turns `null` into `0` for an
+    // integer field, so `{"kcal_likely": null}` would have been accepted as a
+    // zero-calorie entry. A missing number must never arrive as 0 (spec §1) —
+    // it has to be a 400. The cost is that path parameters stay strings, which
+    // the routes parse explicitly.
+    ajv: { customOptions: { removeAdditional: false, allErrors: true, coerceTypes: false } },
   });
 
   app.decorate('db', options.db);
@@ -110,6 +119,8 @@ export function buildApp(options: AppOptions): FastifyInstance {
 
   app.register(authRoutes, { prefix: '/api' });
   app.register(meRoutes, { prefix: '/api' });
+  app.register(dayRoutes, { prefix: '/api' });
+  app.register(entryRoutes, { prefix: '/api' });
 
   return app;
 }

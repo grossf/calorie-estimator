@@ -333,3 +333,123 @@ HttpOnly; SameSite=Lax` (no `Secure`); `/api/me` with the cookie → the user;
 - Sessions cannot be revoked en masse except by rotating `SESSION_SECRET`, which
   logs everyone out. Acceptable for 2–5 users on a LAN.
 - `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
+
+---
+
+## Stage 4 — days & entries API (manual entries only)
+
+**2026-08-22**
+
+### Built
+
+- `GET /api/days/:date`, `POST /api/entries` (single or array),
+  `PATCH /api/entries/:id`, `DELETE /api/entries/:id`,
+  `POST /api/days/:date/copy-from`. Routes in `src/http/routes/days.ts` and
+  `src/http/routes/entries.ts`; they own schemas and status codes and nothing
+  else.
+- `src/entries-service.ts` — the three rules that are not HTTP-shaped: the
+  partial override, the correction, and the ordering. All three are
+  `db.transaction`s. No arithmetic; it calls `applyOverride` / `resolveEntry`
+  and decides *which* numbers to hand them.
+- `src/http/dates.ts` — `isValidLogDate`, written arithmetically (leap-year
+  rule, days-in-month table) rather than via `Date`. Parsing `'2026-08-20'`
+  into a `Date` is midnight **UTC**, which is the previous day in half the
+  world; that is the timezone question the whole design exists to avoid. There
+  is no `today()` here and never will be.
+- `resolve-day.ts` gained `resolveEntryRows` / `resolveEntryRow` so POST and
+  PATCH can answer with resolved entries that need not be one day's worth.
+  `resolveDay` is now a thin caller of the same path.
+- `serialize.ts` gained `toApiDay`.
+- 75 new tests (211 total) in `src/http/entries.test.ts`, written and run red
+  first — 72 red, 3 passing (the 401s, which the auth decorator already
+  handled).
+
+### Decided, and why
+
+- **`coerceTypes: false` on AJV**, overriding a Fastify default and changing a
+  Stage 3 file. Found by a test that expected `{"kcal_likely": null}` to 400 and
+  got a 201: AJV's coercion table turns `null` into `0` for an integer field, so
+  the request created a **zero-calorie entry**. A missing number arriving as 0
+  is precisely the failure `UnresolvableEntryError` exists to prevent, and it
+  had a silent path in through the front door. The cost is that path parameters
+  stay strings, so `/entries/:id` validates `^[1-9][0-9]{0,15}$` and the route
+  calls `Number()`.
+- **Two different baselines on a kcal PATCH, and they are not the same number.**
+  The width scaling uses the entry's **current** resolution — spec §1 says
+  "scales the existing min/max", and if you have already narrowed a range once,
+  the next correction should keep your narrower band. The `corrections` row
+  records the **un-overridden** resolution, because plan → Decisions says it must
+  always measure Claude and never your own last correction. Tested both ways
+  round: correct the same entry twice and the second row still carries the
+  analysis's numbers.
+- **A correction records the *portioned* estimate.** An analysis of 200/250/300
+  at portion 2 shows the user 400/500/600; correcting to 700 records 400/500/600,
+  not 200/250/300. Recording the one-portion figure would make the delta a
+  function of the portion, which is noise in a calibration signal. If the same
+  patch also changes `portion`, the baseline is computed at the **new** portion:
+  "it was two portions and 900 kcal" replaces the two-portion estimate.
+- **Only a corrected centre writes a correction.** Widening a range you already
+  accepted says nothing about whether the estimate ran high or low, so a patch
+  carrying only `kcal_min`/`kcal_max` is not a calibration signal. Neither is a
+  meal with `manual_kcal` — Claude never saw it.
+- **Positions are dense and rewritten on every move**, rather than left sparse.
+  `PATCH {position: 2}` means "put it at index 2 in its group" and the group
+  comes back numbered 0..n-1. It costs a handful of writes on a day with a dozen
+  entries, and Stage 10's drag handler can send an index instead of inventing
+  gap arithmetic. A move to another slot or day renumbers the group it left, so
+  no hole is kept; a move with no explicit position appends.
+- **Cross-user is 404, not 403.** Same answer as a missing entry, so probing ids
+  cannot reveal that another user has an entry there.
+- **`POST` accepts `source_type: 'manual'` only** — a one-value enum, widened in
+  Stages 5 and 6. Until a meal or an analysis can be resolved, an entry
+  referencing one is an entry the server cannot resolve.
+- **`totals` on the wire is `{total, min, max}`**, not core's full
+  `{mean, sd, total, min, max}`. The unrounded pair is an aggregation input; a
+  client combining days gets it from `/api/stats` in Stage 8 rather than
+  reassembling a period out of day responses.
+
+### Guessed / flagged
+
+- **`copy-from` onto the same date is allowed** and doubles the day. Nothing in
+  the spec forbids it, it follows from append semantics, and rejecting it would
+  have been an invented rule. Rows are snapshotted before the inserts, so it
+  terminates.
+- **Clearing an override is `PATCH {kcal_likely: null}`**, which unpins a meal or
+  analyzed entry back to its source. On a `manual` entry it is a 400 with a
+  readable message rather than a CHECK-constraint 500 — a manual entry has
+  nothing to fall back to. Unpinning proper is a Stage 5 deliverable; this is the
+  mechanism it will use.
+- **Invented bounds nobody specified:** kcal 0..1,000,000; `portion` 0 <
+  p ≤ 100; `note` ≤ 500 chars; at most 50 entries in one bulk POST.
+- **A macro-coverage regression avoided rather than found.** Extracting
+  `resolveEntryRows` initially rebuilt the macro object from the three nullable
+  columns, which would have flipped an analysis with all-NULL macros from
+  "covered" to "not covered" (Stage 2's log flagged that `sumMacros` treats a
+  non-null macros *object* as coverage). `resolveDay` now reads the macro object
+  core produced instead of the serialised entry.
+- `DELETE` returns `{ok: true}` with a 200 rather than a 204, matching
+  `/api/auth/logout` — everything the API answers with is JSON.
+
+### Verified
+
+`npm test` 211 passed (75 new), `npm run typecheck` clean, `npm run lint` clean.
+Scripted curl session against a real listener on `:8098`, hand-checked against
+spec §2: three manual entries (420 point, 700/900/1200, 180 point) → 1,517
+(1,263–1,771) — mean 1516.67, σ = 195.3125 × 1.3 = 253.91; correcting the middle
+entry to 1,100 scaled it to 856/1100/1467 and the day to 1,721 (1,410–2,031);
+moving the snack to the 19th moved exactly 180 kcal; `copy-from` reproduced the
+20th on the 21st with the override intact; reorder, delete, both date rejections
+and the 401 all returned the Stage 3 envelope.
+
+### Gaps
+
+- No `/api/meals` (Stage 5) or `/api/analyze` (Stage 6), so in practice **nothing
+  can create an analyzed or meal entry over HTTP yet**. The correction rules and
+  the override-clearing path are implemented and tested against rows inserted
+  through the repositories directly — they are correct but not yet reachable by a
+  client.
+- `label` on a resolved entry is always `null` for a manual entry. Stage 9 has to
+  fall back to `note`, or the entry renders nameless.
+- `mealImpact()` still unwired (Stage 5); `listEntriesByRange()` still unused
+  (Stage 8).
+- `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
