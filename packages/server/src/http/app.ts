@@ -18,17 +18,22 @@ import Fastify, {
 } from 'fastify';
 
 import { ApiError } from './errors.ts';
+import { analyzeRoutes } from './routes/analyze.ts';
 import { authRoutes } from './routes/auth.ts';
 import { dayRoutes } from './routes/days.ts';
 import { entryRoutes } from './routes/entries.ts';
 import { mealRoutes } from './routes/meals.ts';
 import { meRoutes } from './routes/me.ts';
 import { SESSION_COOKIE, decodeSession } from './session.ts';
+import type { AnalysisClient } from '../analysis/client.ts';
+import { StubClient } from '../analysis/stub-client.ts';
 import { getUser, type UserRow } from '../repositories/users.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
     db: Database;
+    /** Where estimates come from. A stub until Stage 7 swaps the real one in. */
+    analysis: AnalysisClient;
     /** preHandler: 401 unless the request carries a valid session. */
     authenticate: (request: FastifyRequest) => Promise<void>;
   }
@@ -45,6 +50,13 @@ export interface AppOptions {
   sessionSecret: string;
   /** Pino config, or `false` in tests. Defaults to request logging on stdout. */
   logger?: FastifyServerOptions['logger'];
+  /**
+   * Defaults to the stub. Passing the client in rather than constructing it
+   * here is what lets Stage 7 select stub vs. real from an env flag without
+   * this file learning about `ANTHROPIC_API_KEY`, and what lets a test swap the
+   * model or the prompt version to prove the cache key covers both.
+   */
+  analysisClient?: AnalysisClient;
 }
 
 /**
@@ -82,6 +94,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   });
 
   app.decorate('db', options.db);
+  app.decorate('analysis', options.analysisClient ?? new StubClient());
   app.decorateRequest('user', null);
 
   app.register(cookie, { secret: options.sessionSecret });
@@ -123,6 +136,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(dayRoutes, { prefix: '/api' });
   app.register(entryRoutes, { prefix: '/api' });
   app.register(mealRoutes, { prefix: '/api' });
+  app.register(analyzeRoutes, { prefix: '/api' });
 
   return app;
 }

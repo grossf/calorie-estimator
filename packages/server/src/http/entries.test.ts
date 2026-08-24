@@ -211,7 +211,10 @@ describe('POST /api/entries', () => {
   });
 
   // 'meal' became valid in Stage 5 and has its own tests in `meals.test.ts`.
-  it('rejects source_type analyzed, which arrives in a later stage', async () => {
+  // `analyzed` became a valid source_type in Stage 6; what stays rejected is an
+  // analyzed entry with no analysis behind it, which is unresolvable. The
+  // confirm path itself lives in `analyze.test.ts`.
+  it('rejects source_type analyzed without an analysis_id', async () => {
     const response = await as(felix).post('/api/entries', {
       log_date: DAY,
       source_type: 'analyzed',

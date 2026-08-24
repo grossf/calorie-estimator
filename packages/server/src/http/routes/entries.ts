@@ -2,8 +2,9 @@
  * `POST /api/entries`, `PATCH /api/entries/:id`, `DELETE /api/entries/:id`.
  *
  * `source_type` is a closed set on purpose: manual entries since Stage 4, meal
- * references since Stage 5, and the bulk-confirm of an analyze run in Stage 6.
- * An entry the server cannot resolve is an entry that cannot be created.
+ * references since Stage 5, analyzed entries — the bulk-confirm of an analyze
+ * run — since Stage 6. An entry the server cannot resolve is an entry that
+ * cannot be created.
  *
  * Everything past validation lives in `entries-service.ts`. These handlers own
  * schemas and status codes and nothing else.
@@ -68,9 +69,32 @@ const mealEntrySchema = {
   },
 } as const;
 
+/**
+ * A confirmed analyze proposal. This branch *does* take kcal, unlike the meal
+ * one: the review modal is where a number gets fixed before it enters history,
+ * and the service writes the correction that edit owes. Sending the number back
+ * unchanged is not an edit and leaves the entry tracking its analysis.
+ */
+const analyzedEntrySchema = {
+  type: 'object',
+  required: ['log_date', 'source_type', 'analysis_id'],
+  additionalProperties: false,
+  properties: {
+    log_date: LOG_DATE,
+    slot: SLOT,
+    source_type: { const: 'analyzed' },
+    analysis_id: { type: 'integer', minimum: 1 },
+    portion: PORTION,
+    kcal_min: KCAL,
+    kcal_likely: KCAL,
+    kcal_max: KCAL,
+    note: NOTE,
+  },
+} as const;
+
 // Discriminated by a `const` on each branch, so exactly one can ever match and
-// `source_type: 'analyzed'` (Stage 6) matches neither.
-const newEntrySchema = { oneOf: [manualEntrySchema, mealEntrySchema] } as const;
+// each entry type's fields stay off the others.
+const newEntrySchema = { oneOf: [manualEntrySchema, mealEntrySchema, analyzedEntrySchema] } as const;
 
 const postEntriesSchema = {
   oneOf: [newEntrySchema, { type: 'array', minItems: 1, maxItems: 50, items: newEntrySchema }],

@@ -10,6 +10,36 @@ export * from './repositories/meals.ts';
 export * from './repositories/types.ts';
 export * from './repositories/users.ts';
 
+export {
+  AnalysisUnavailableError,
+  type AnalysisClient,
+  type AnalysisRequest,
+  type AnalysisResult,
+  type RawAnalysisItem,
+} from './analysis/client.ts';
+export { hashText, normaliseText } from './analysis/normalise.ts';
+export {
+  STUB_FIXTURES,
+  STUB_MODEL,
+  STUB_PROMPT_VERSION,
+  StubClient,
+  type StubClientOptions,
+} from './analysis/stub-client.ts';
+export {
+  MAX_PLAUSIBLE_KCAL,
+  validateItems,
+  type FlaggedItem,
+  type ProposalFlag,
+  type ValidatedItem,
+  type ValidatedProposal,
+} from './analysis/validate.ts';
+export {
+  analyzeText,
+  type AnalyzeInput,
+  type AnalyzeOutcome,
+  type AnalyzeProposal,
+} from './analysis-service.ts';
+
 export { ensureFirstBootAdmin, type FirstBootResult } from './auth/bootstrap.ts';
 export { hashPassword, verifyPassword } from './auth/password.ts';
 
@@ -17,13 +47,17 @@ export { buildApp, requireUser, type AppOptions } from './http/app.ts';
 export { LOG_DATE_PATTERN, isValidLogDate } from './http/dates.ts';
 export { ApiError, type ErrorCode, type ErrorEnvelope } from './http/errors.ts';
 export {
+  toApiAnalyzeResult,
   toApiDay,
   toApiMeal,
   toApiMealImpact,
+  toApiProposal,
   toPublicUser,
+  type ApiAnalyzeResult,
   type ApiDay,
   type ApiMeal,
   type ApiMealImpact,
+  type ApiProposal,
   type PublicUser,
 } from './http/serialize.ts';
 export {
@@ -55,6 +89,7 @@ export {
   createEntries,
   deleteEntryForUser,
   patchEntry,
+  type AnalyzedEntryInput,
   type EntryUpdate,
   type ManualEntryInput,
   type MealEntryInput,

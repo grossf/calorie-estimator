@@ -19,6 +19,14 @@ export type LogDate = string;
 
 export const SLOTS: readonly Slot[] = ['breakfast', 'lunch', 'dinner', 'snack'];
 
+/**
+ * The enumerations above as values, for validating what a model returned. The
+ * CHECK constraints say the same thing in SQL; a violation there is a 500,
+ * which is the wrong answer for a field the grammar did not guarantee.
+ */
+export const SLOT_GUESSES: readonly SlotGuess[] = [...SLOTS, 'unknown'];
+export const CONFIDENCES: readonly Confidence[] = ['high', 'medium', 'low'];
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

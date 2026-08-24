@@ -229,3 +229,32 @@ export function findCachedAnalysis(db: Database, key: CacheKey): AnalysisRow | u
       .get(key) as RawAnalysisRow | undefined,
   );
 }
+
+/**
+ * Every analysis a cache hit should return, which is not the same as "every row
+ * with this hash".
+ *
+ * One input can segment into several items — "Leberkässemmel und ein Kaffee" is
+ * two — and they all carry the hash of the input that produced them. Returning
+ * the newest row alone would serve back half a breakfast; returning every
+ * matching row ever would serve the same items twice after a re-analysis. So:
+ * find the most recent matching run, then take that run's items.
+ */
+export function findCachedAnalyses(db: Database, key: CacheKey): AnalysisRow[] {
+  const rows = db
+    .prepare(
+      `SELECT * FROM analyses
+       WHERE user_id = @user_id AND input_hash = @input_hash
+         AND prompt_version = @prompt_version AND model = @model
+         AND run_id = (
+           SELECT run_id FROM analyses
+           WHERE user_id = @user_id AND input_hash = @input_hash
+             AND prompt_version = @prompt_version AND model = @model
+           ORDER BY id DESC LIMIT 1
+         )
+       ORDER BY id`,
+    )
+    .all(key) as RawAnalysisRow[];
+
+  return rows.map((row) => hydrate(row)!);
+}

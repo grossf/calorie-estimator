@@ -584,3 +584,148 @@ edit.
   client is expected to make first. Stage 12 owns the dialog.
 - `listEntriesByRange()` still unused (Stage 8).
 - `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
+
+## Stage 6 — analysis pipeline, stub client
+
+**2026-08-24**
+
+### Built
+
+- `src/analysis/` — `client.ts` (the `AnalysisClient` interface, spec §4's item
+  shape, `AnalysisUnavailableError`), `normalise.ts` (normalise + sha256),
+  `validate.ts` (the server-side semantics the grammar does not cover),
+  `stub-client.ts` (fixtures from the §4 anchors, plus a call counter).
+- `src/analysis-service.ts` — cache → call → validate → persist, in that order.
+  Writes `analysis_runs` + `analyses` and deliberately no entries.
+- `POST /api/analyze` (`src/http/routes/analyze.ts`), returning
+  `{run_id, cache_hit, items}`.
+- `POST /api/entries` widened to `source_type: 'analyzed'` — a third
+  `const`-discriminated branch carrying `analysis_id`, `portion` and optionally
+  the kcal the review modal edited. `applyConfirmEdit` in `entries-service.ts`
+  owns the override and the correction that edit owes.
+- `findCachedAnalyses()` in the analyses repository.
+- `errors.ts` gained `upstream_error` / `ApiError.upstream()` (502).
+- `buildApp` takes an `analysisClient`, defaulting to `StubClient`.
+- 67 new tests (335 total): `src/analysis/analysis.test.ts` (32, unit) and
+  `src/http/analyze.test.ts` (35, over `app.inject`), written and run red first.
+
+### Decided, and why
+
+- **The cache lookup happens before the client is touched, and the test that
+  binds is the call counter.** A stub is deterministic anyway, so "the numbers
+  matched twice" would pass against a completely broken cache. `client.calls`
+  is the assertion that can actually fail.
+- **A cacheable analysis is stored under the hash of the *request* text; a batch
+  item under the hash of its own `item_text`.** Spec §1 says caching cannot help
+  a batch before segmentation, so batch always calls — but its items are still
+  worth keying individually, which is what makes tomorrow's single "Schnitzel
+  mit Pommes" free. Verified both ways round.
+- **`findCachedAnalyses` returns a run's worth of rows, not the newest row.**
+  One input can segment into several items ("Leberkässemmel und ein Kaffee" is
+  two) and they share a hash. Returning the newest alone serves back half a
+  breakfast; returning every row ever serves duplicates after a re-analysis. So:
+  newest matching *run*, then that run's items.
+- **A flagged proposal carries null kcal and no `analyses` row.** The numbers
+  that got it flagged are junk, and pre-filling a review card with junk invites
+  confirming it. Nothing is stored, so a 12,000 kcal row cannot sit in the cache
+  waiting to be served back.
+- **An unedited number at confirm is not an edit.** A client that echoes the
+  proposal back unchanged must not pin the entry against a future re-analysis
+  and must not write a zero-delta correction, so the override columns are
+  written only when the resulting triple actually differs from the resolved
+  base. Same spirit as Stage 5's decision that pinning is not a correction.
+- **The confirm-time correction records the portioned estimate**, and a later
+  PATCH still records the analysis's numbers — Stage 4's two-baselines rule,
+  now reachable over HTTP for the first time and tested end to end.
+- **`upstream_error` (502) is a new error code.** A failed Claude call is
+  neither a client mistake nor a bug here; the text is still good and the right
+  move is retry, which the frontend can only offer if it can tell 502 from 500.
+  Nothing throws it yet — Stage 7's `stop_reason === 'max_tokens'` check does.
+- **An unrecognised `confidence` falls back to `low`, not `medium`.**
+  Confidence is a claim about calibration; one we cannot read is one we do not
+  have.
+- **Normalisation strips punctuation with `\p{L}`/`\p{N}`, not `a-z`.** An
+  ASCII-only regex turns "Weißwurst" into "w wurst" and collides distinct foods
+  — not an edge case in a German food log.
+
+### Guessed / flagged
+
+- **`mode` is required on `POST /api/analyze`** and accepts only
+  `single`/`batch`. Spec §3 lists it without a `?`, so no default was invented.
+  `meal` is a valid *column* value but not offered on this route — a meal's
+  description gets analysed through `/api/meals`, which is still Stage 7.
+- **`date` is accepted and used for nothing.** Spec §3's body has it; analyze
+  creates no entries, so there is nothing for it to mean. It is validated as a
+  real calendar date so a broken one fails here rather than at confirm.
+- **`cache_hit` was added to the response**, which spec §3 does not list. A call
+  that cost money and one that did not are worth telling apart from outside.
+- **`POST /api/analyze` answers 200, not 201.** It does create rows, but the
+  resource the client is trying to create is an entry, and this route
+  deliberately does not create one.
+- **Invented bounds nobody specified:** `text` 1–4,000 chars (spec §9 lists
+  request size limits as a question exposure would force), label truncation at
+  120 chars.
+- **The stub answers an unfixtured input with a wide, low-confidence fallback**
+  rather than throwing, because the prompt's first rule is "always produce an
+  estimate, never refuse". Deterministic, so it cannot mask a cache bug.
+- **One Stage 4 test renamed.** `rejects source_type analyzed, which arrives in
+  a later stage` was passing for the wrong reason once `analyzed` became valid —
+  it only proved that a missing `analysis_id` 400s. Renamed to say that.
+
+### Verified
+
+`npm test` 335 passed (67 new), `npm run typecheck` clean, `npm run lint` clean.
+Real listener on `:8096` (not `app.inject`), running the plan's verify step:
+
+```
+--- single analyze, twice ---
+POST /analyze          200 calls=1 cache_hit=false
+  Leberkässemmel       500/590/700 [lunch, high] analysis_id=1
+  Kaffee               2/12/60 [unknown, medium] analysis_id=2
+POST /analyze again    200 calls=1 cache_hit=true
+byte-identical items   true
+run row                run_id=2 cache_hit=1
+
+--- batch dump, then a single item from it ---
+POST /analyze batch    200 calls=2 items=3
+  Brötchen mit Butter  340/400/470 [breakfast]
+  Schnitzel mit Pommes 1000/1200/1400 [lunch]
+  Glas Bier            190/215/250 [dinner]
+single from batch      calls=2 cache_hit=true analysis_id=4
+
+--- confirm the batch ---
+POST /entries          201 entries=3
+day total              1818 (1603–2034)
+
+--- edit a number in the review modal ---
+proposal said          500/590/700
+entry became           593/700/831 overridden=true
+correction row         original 500/590/700 -> 700 (v1.0)
+
+--- a segmentation failure ---
+flagged proposal       analysis_id=null kcal null/null/null flag=implausible_kcal
+
+--- cross-user ---
+unknown analysis       400 No analysis 9999.
+```
+
+The second analyze reused analyses 1 and 2 and wrote run 2 with `cache_hit=1`;
+`calls` never moved past the batch's. Day total hand-checked against spec §2.
+
+### Gaps
+
+- **No real Claude client.** Everything runs on `StubClient`; `ANTHROPIC_API_KEY`
+  and `CLAUDE_MODEL` are still unread, and `prompts/v1.0.md` does not exist.
+  Stage 7.
+- **`POST /api/meals` still does not analyse `description`, and `PATCH` has no
+  `reanalyze`.** Both 400 if sent. The pipeline they need now exists — this was
+  left out because it is not on Stage 6's checklist, not because it is hard.
+  `mode: 'meal'` is consequently never written to `analysis_runs`.
+- `AnalysisUnavailableError` and `upstream_error` have no thrower yet, so the
+  502 path is untested. Stage 7 owns it.
+- `findCachedAnalysis` (singular) is now unused; `findCachedAnalyses` replaced
+  it at the one call site. Left in place — Stage 8's export may want it.
+- No re-analysis of an existing `analysis_run` against a newer prompt, which is
+  the reason `prompt_version` is stored at all (spec §1). Not scoped to a stage.
+- `listEntriesByRange()` still unused (Stage 8).
+- `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).

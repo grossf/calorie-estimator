@@ -205,17 +205,17 @@ base, watch two days move and the pinned one hold.
 
 ## Stage 6 — analysis pipeline, stub client
 
-- [ ] `AnalysisClient` interface; `StubClient` resolving hand-written fixtures by
+- [x] `AnalysisClient` interface; `StubClient` resolving hand-written fixtures by
       normalised input (fixtures derived from the §4 anchors; replaced with real
       recordings in Stage 7)
-- [ ] Normalisation + sha256 hashing; cache lookup on
+- [x] Normalisation + sha256 hashing; cache lookup on
       `(user_id, input_hash, prompt_version, model)`
-- [ ] Validator: sort min/likely/max when out of order, `>5000` → flagged manual
+- [x] Validator: sort min/likely/max when out of order, `>5000` → flagged manual
       proposal, empty `items` → single manual proposal from the raw text
-- [ ] Persist `analysis_runs` + `analyses`; `cache_hit` runs
-- [ ] `POST /api/analyze`; confirm path from proposals → entries, writing
+- [x] Persist `analysis_runs` + `analyses`; `cache_hit` runs
+- [x] `POST /api/analyze`; confirm path from proposals → entries, writing
       corrections where the user edited a number
-- [ ] Tests: **second identical analyze makes zero client calls and returns
+- [x] Tests: **second identical analyze makes zero client calls and returns
       byte-identical numbers**; changing `prompt_version` or `model` misses the
       cache; each validator branch; batch dump → N proposals → confirm → N entries
 

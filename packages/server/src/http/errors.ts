@@ -22,6 +22,7 @@ export type ErrorCode =
   | 'forbidden'
   | 'not_found'
   | 'conflict'
+  | 'upstream_error'
   | 'internal_error';
 
 export interface ErrorEnvelope {
@@ -72,6 +73,16 @@ export class ApiError extends Error {
 
   static conflict(message: string, details?: unknown): ApiError {
     return new ApiError(409, 'conflict', message, details);
+  }
+
+  /**
+   * The Claude call did not produce a usable answer. Distinct from
+   * `internal_error` because it is neither a bug here nor the client's mistake:
+   * the text the user typed is still good and the sensible response is "try
+   * again", which the frontend can only offer if it can tell the two apart.
+   */
+  static upstream(message: string): ApiError {
+    return new ApiError(502, 'upstream_error', message);
   }
 
   toEnvelope(): ErrorEnvelope {

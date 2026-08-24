@@ -3,10 +3,12 @@
  * so no route can leak it by forgetting to strip it.
  */
 
+import type { AnalyzeOutcome, AnalyzeProposal } from '../analysis-service.ts';
+import type { ProposalFlag } from '../analysis/validate.ts';
 import type { MealImpact } from '../repositories/meals.ts';
 import type { MealRow } from '../repositories/meals.ts';
 import type { UserRow } from '../repositories/users.ts';
-import type { LogDate, Locale } from '../repositories/types.ts';
+import type { Confidence, LogDate, Locale, SlotGuess } from '../repositories/types.ts';
 import type { ResolvedDay, ResolvedDayEntry, ResolvedMeal } from '../resolve-day.ts';
 
 export interface PublicUser {
@@ -128,6 +130,74 @@ export interface ApiMealImpact {
   affected_count: number;
   pinned_count: number;
   date_range: { from: LogDate; to: LogDate } | null;
+}
+
+/**
+ * One proposed item from `POST /api/analyze`, as the review modal reads it.
+ *
+ * Spec §3's shape, plus `flagged`/`flag` and the item text. A flagged proposal
+ * has **null kcal and no `analysis_id`**: it is a segmentation failure whose
+ * numbers were junk, so there is nothing to pre-fill and nothing was stored.
+ * The card has to be priced by hand or thrown away, which is the point.
+ */
+export interface ApiProposal {
+  /** Null for a flagged proposal — no `analyses` row was written for it. */
+  analysis_id: number | null;
+  item_text: string;
+  label: string;
+  slot_guess: SlotGuess | null;
+  kcal_min: number | null;
+  kcal_likely: number | null;
+  kcal_max: number | null;
+  protein_g: number | null;
+  carbs_g: number | null;
+  fat_g: number | null;
+  confidence: Confidence | null;
+  clarifying_factors: string[];
+  assumptions: string[];
+  flagged: boolean;
+  flag: ProposalFlag | null;
+}
+
+/**
+ * `cache_hit` is not in spec §3's response shape. It is here because a call that
+ * cost nothing and a call that cost money are worth telling apart from the
+ * outside — the same reason the run row records it.
+ */
+export interface ApiAnalyzeResult {
+  run_id: number;
+  cache_hit: boolean;
+  items: ApiProposal[];
+}
+
+export function toApiProposal(proposal: AnalyzeProposal): ApiProposal {
+  const { analysis } = proposal;
+
+  return {
+    analysis_id: analysis?.id ?? null,
+    item_text: proposal.item_text,
+    label: proposal.label,
+    slot_guess: analysis?.slot_guess ?? null,
+    kcal_min: analysis?.kcal_min ?? null,
+    kcal_likely: analysis?.kcal_likely ?? null,
+    kcal_max: analysis?.kcal_max ?? null,
+    protein_g: analysis?.protein_g ?? null,
+    carbs_g: analysis?.carbs_g ?? null,
+    fat_g: analysis?.fat_g ?? null,
+    confidence: analysis?.confidence ?? null,
+    clarifying_factors: analysis?.clarifying_factors ?? [],
+    assumptions: analysis?.assumptions ?? [],
+    flagged: proposal.flag !== null,
+    flag: proposal.flag,
+  };
+}
+
+export function toApiAnalyzeResult(outcome: AnalyzeOutcome): ApiAnalyzeResult {
+  return {
+    run_id: outcome.run.id,
+    cache_hit: outcome.cacheHit,
+    items: outcome.proposals.map(toApiProposal),
+  };
 }
 
 export function toApiMealImpact(impact: MealImpact): ApiMealImpact {

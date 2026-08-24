@@ -26,7 +26,7 @@ import {
   type EntryPatch,
   type EntryRow,
 } from './repositories/entries.ts';
-import type { AnalysisRow } from './repositories/analyses.ts';
+import { getAnalysis, type AnalysisRow } from './repositories/analyses.ts';
 import { getMeal } from './repositories/meals.ts';
 import type { LogDate, Slot } from './repositories/types.ts';
 import { loadResolutionContext, toEntryInput } from './resolve-day.ts';
@@ -52,8 +52,24 @@ export interface MealEntryInput extends EntryInputBase {
   portion?: number;
 }
 
-/** What `POST /api/entries` accepts as of Stage 5. Widened again in Stage 6. */
-export type NewEntryInput = ManualEntryInput | MealEntryInput;
+/**
+ * A confirmed proposal from `POST /api/analyze`.
+ *
+ * Unlike a meal entry this one *may* carry kcal, because the review modal is
+ * where a number gets fixed before it enters history, and that edit is the same
+ * calibration signal as a later PATCH (plan → Decisions).
+ */
+export interface AnalyzedEntryInput extends EntryInputBase {
+  source_type: 'analyzed';
+  analysis_id: number;
+  portion?: number;
+  kcal_min?: number;
+  kcal_likely?: number;
+  kcal_max?: number;
+}
+
+/** What `POST /api/entries` accepts: all three entry types, as of Stage 6. */
+export type NewEntryInput = ManualEntryInput | MealEntryInput | AnalyzedEntryInput;
 
 export interface EntryUpdate {
   log_date?: LogDate;
@@ -183,6 +199,85 @@ function assertLoggableMeal(db: Database, userId: number, mealId: number): void 
 }
 
 /**
+ * The analysis a `source_type: 'analyzed'` entry may reference.
+ *
+ * Nothing in SQL says an analysis has to belong to the entry's owner —
+ * `analyses.user_id` and `entries.user_id` are independent foreign keys — so an
+ * unchecked confirm would let one user pull another's numbers, and their food,
+ * into their own day view. Missing and not-yours give the same message: a
+ * confirm is not a way to enumerate someone else's analysis ids.
+ */
+function assertOwnedAnalysis(db: Database, userId: number, analysisId: number): AnalysisRow {
+  const analysis = getAnalysis(db, analysisId);
+  if (analysis === undefined || analysis.user_id !== userId) {
+    throw new EntryRuleError(`No analysis ${analysisId}.`);
+  }
+  return analysis;
+}
+
+/**
+ * The kcal a review card may have been edited to before confirm.
+ *
+ * Three rules, in order:
+ *
+ * - **An unedited number is not an edit.** A client that echoes the proposal
+ *   back unchanged must not pin the entry against a future re-analysis, and
+ *   must not drop a zero-delta row into the calibration data. So the override
+ *   is written only when the resulting triple actually differs.
+ * - **Only a corrected centre is a correction.** Widening a range you already
+ *   accepted says nothing about whether the estimate ran high or low — the same
+ *   rule PATCH follows.
+ * - **The correction records the portioned estimate.** "Two of them, and 1,500
+ *   kcal" is a claim about what two of them cost; recording the one-portion
+ *   figure would make the delta a function of the portion, which is noise in a
+ *   signal that exists to measure the prompt.
+ */
+function applyConfirmEdit(
+  db: Database,
+  userId: number,
+  row: EntryRow,
+  analysis: AnalysisRow,
+  input: AnalyzedEntryInput,
+): EntryRow {
+  if (
+    input.kcal_likely === undefined &&
+    input.kcal_min === undefined &&
+    input.kcal_max === undefined
+  ) {
+    return row;
+  }
+
+  const base = currentRange(db, row);
+  const kcal = applyOverride(base, {
+    likely: input.kcal_likely ?? base.likely,
+    ...(input.kcal_min === undefined ? {} : { min: input.kcal_min }),
+    ...(input.kcal_max === undefined ? {} : { max: input.kcal_max }),
+  });
+
+  if (kcal.min === base.min && kcal.likely === base.likely && kcal.max === base.max) return row;
+
+  updateEntry(db, row.id, {
+    kcal_min: kcal.min,
+    kcal_likely: kcal.likely,
+    kcal_max: kcal.max,
+  });
+
+  if (input.kcal_likely !== undefined && input.kcal_likely !== base.likely) {
+    createCorrection(db, {
+      entry_id: row.id,
+      user_id: userId,
+      original_min: base.min,
+      original_likely: base.likely,
+      original_max: base.max,
+      corrected_likely: input.kcal_likely,
+      prompt_version: analysis.prompt_version,
+    });
+  }
+
+  return getEntry(db, row.id)!;
+}
+
+/**
  * Create entries, appended to the end of their slot.
  *
  * A manual entry's single typed number is a point estimate (spec §1, "Partial
@@ -218,6 +313,17 @@ export function createEntries(
           meal_id: input.meal_id,
           portion: input.portion ?? 1,
         });
+      }
+
+      if (input.source_type === 'analyzed') {
+        const analysis = assertOwnedAnalysis(db, userId, input.analysis_id);
+        const row = createEntry(db, {
+          ...common,
+          source_type: 'analyzed',
+          analysis_id: input.analysis_id,
+          portion: input.portion ?? 1,
+        });
+        return applyConfirmEdit(db, userId, row, analysis, input);
       }
 
       const kcal = applyOverride(null, {
