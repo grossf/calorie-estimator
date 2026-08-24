@@ -114,26 +114,30 @@ export function archiveMeal(db: Database, id: number): MealRow | undefined {
   return updateMeal(db, id, { archived: true });
 }
 
+export interface MealImpact {
+  affected_count: number;
+  pinned_count: number;
+  first_date: string | null;
+  last_date: string | null;
+}
+
 /**
- * What `GET /api/meals/:id/impact` will report in Stage 5: how many entries an
- * edit would move, how many are pinned against it, and over what span.
+ * What `GET /api/meals/:id/impact` reports: how many entries an edit would
+ * move, how many are pinned against it, and over what span.
+ *
+ * The span covers the **affected** entries only, not every entry referencing
+ * the meal. The dialog quotes both in one sentence — "this changes 12 entries
+ * across <range>, pinned entries are unaffected" — so a range that included
+ * dates where nothing moves would be describing the wrong set.
  */
-export function mealImpact(
-  db: Database,
-  id: number,
-): { affected_count: number; pinned_count: number; first_date: string | null; last_date: string | null } {
+export function mealImpact(db: Database, userId: number, id: number): MealImpact {
   return db
     .prepare(
       `SELECT COALESCE(SUM(CASE WHEN kcal_likely IS NULL THEN 1 ELSE 0 END), 0) AS affected_count,
               COALESCE(SUM(CASE WHEN kcal_likely IS NULL THEN 0 ELSE 1 END), 0) AS pinned_count,
-              MIN(log_date) AS first_date,
-              MAX(log_date) AS last_date
-       FROM entries WHERE meal_id = ?`,
+              MIN(CASE WHEN kcal_likely IS NULL THEN log_date END) AS first_date,
+              MAX(CASE WHEN kcal_likely IS NULL THEN log_date END) AS last_date
+       FROM entries WHERE user_id = ? AND meal_id = ?`,
     )
-    .get(id) as {
-    affected_count: number;
-    pinned_count: number;
-    first_date: string | null;
-    last_date: string | null;
-  };
+    .get(userId, id) as MealImpact;
 }

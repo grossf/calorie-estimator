@@ -119,6 +119,49 @@ export function loadResolutionContext(db: Database, entries: readonly EntryRow[]
   };
 }
 
+/** A meal's estimate for ONE portion, as the meals list and its edit dialog show it. */
+export interface ResolvedMeal {
+  kcal: KcalRange;
+  macros: Macros | null;
+}
+
+/**
+ * Resolve a set of meals' base estimates in one query.
+ *
+ * A meal has no `portion` of its own — that lives on the entry — so this
+ * resolves each one as a synthetic single-portion meal entry. Going through
+ * `resolveEntry` rather than reading `manual_kcal` directly is what keeps the
+ * "manual_kcal wins, and resolves as a point estimate" rule in exactly one
+ * place, whether it is a day total or a meals list asking.
+ */
+export function resolveMealBases(
+  db: Database,
+  meals: readonly MealRow[],
+): Map<number, ResolvedMeal> {
+  const analysisRows = getAnalysesByIds(db, unique(meals.map((meal) => meal.base_analysis_id)));
+  const context: ResolutionContext = {
+    analyses: new Map(analysisRows.map((row) => [row.id, toAnalysisBase(row)])),
+    meals: new Map(meals.map((meal) => [meal.id, toMealBase(meal)])),
+  };
+
+  return new Map(
+    meals.map((meal) => {
+      const resolved = resolveEntry({ sourceType: 'meal', mealId: meal.id, portion: 1 }, context);
+      return [
+        meal.id,
+        {
+          kcal: { min: resolved.min, likely: resolved.likely, max: resolved.max },
+          macros: resolved.macros,
+        },
+      ];
+    }),
+  );
+}
+
+export function resolveMealBase(db: Database, meal: MealRow): ResolvedMeal {
+  return resolveMealBases(db, [meal]).get(meal.id)!;
+}
+
 function labelFor(row: EntryRow, loaded: LoadedContext): string | null {
   switch (row.source_type) {
     case 'analyzed':

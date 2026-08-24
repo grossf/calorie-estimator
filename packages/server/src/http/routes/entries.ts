@@ -1,10 +1,9 @@
 /**
  * `POST /api/entries`, `PATCH /api/entries/:id`, `DELETE /api/entries/:id`.
  *
- * Stage 4 is manual entries only — `source_type` is a one-value enum here on
- * purpose. Meal references arrive in Stage 5 and the bulk-confirm of an analyze
- * run in Stage 6; until then, an entry the server cannot resolve is an entry
- * that cannot be created.
+ * `source_type` is a closed set on purpose: manual entries since Stage 4, meal
+ * references since Stage 5, and the bulk-confirm of an analyze run in Stage 6.
+ * An entry the server cannot resolve is an entry that cannot be created.
  *
  * Everything past validation lives in `entries-service.ts`. These handlers own
  * schemas and status codes and nothing else.
@@ -17,11 +16,11 @@ import { LOG_DATE_PATTERN, isValidLogDate } from '../dates.ts';
 import { ApiError } from '../errors.ts';
 import {
   EntryRuleError,
-  createManualEntries,
+  createEntries,
   deleteEntryForUser,
   patchEntry,
   type EntryUpdate,
-  type ManualEntryInput,
+  type NewEntryInput,
 } from '../../entries-service.ts';
 import { resolveEntryRow, resolveEntryRows } from '../../resolve-day.ts';
 import { SLOTS } from '../../repositories/types.ts';
@@ -32,22 +31,46 @@ const NULLABLE_KCAL = { type: ['integer', 'null'], minimum: 0, maximum: 1_000_00
 const SLOT = { type: ['string', 'null'], enum: [...SLOTS, null] } as const;
 const LOG_DATE = { type: 'string', pattern: LOG_DATE_PATTERN } as const;
 
-const newEntrySchema = {
+const NOTE = { type: ['string', 'null'], maxLength: 500 } as const;
+const PORTION = { type: 'number', exclusiveMinimum: 0, maximum: 100 } as const;
+
+const manualEntrySchema = {
   type: 'object',
   required: ['log_date', 'source_type', 'kcal_likely'],
   additionalProperties: false,
   properties: {
     log_date: LOG_DATE,
     slot: SLOT,
-    // Stages 5 and 6 widen this. Until then the enum is the thing keeping an
-    // unresolvable entry out of the table.
-    source_type: { type: 'string', enum: ['manual'] },
+    source_type: { const: 'manual' },
     kcal_min: KCAL,
     kcal_likely: KCAL,
     kcal_max: KCAL,
-    note: { type: ['string', 'null'], maxLength: 500 },
+    note: NOTE,
   },
 } as const;
+
+/**
+ * A meal entry stores no kcal — that is what makes a meal edit reach it later,
+ * so accepting one here would silently create a pinned entry. Pinning is an
+ * explicit `PATCH {pinned: true}` instead.
+ */
+const mealEntrySchema = {
+  type: 'object',
+  required: ['log_date', 'source_type', 'meal_id'],
+  additionalProperties: false,
+  properties: {
+    log_date: LOG_DATE,
+    slot: SLOT,
+    source_type: { const: 'meal' },
+    meal_id: { type: 'integer', minimum: 1 },
+    portion: PORTION,
+    note: NOTE,
+  },
+} as const;
+
+// Discriminated by a `const` on each branch, so exactly one can ever match and
+// `source_type: 'analyzed'` (Stage 6) matches neither.
+const newEntrySchema = { oneOf: [manualEntrySchema, mealEntrySchema] } as const;
 
 const postEntriesSchema = {
   oneOf: [newEntrySchema, { type: 'array', minItems: 1, maxItems: 50, items: newEntrySchema }],
@@ -61,13 +84,16 @@ const patchEntrySchema = {
     log_date: LOG_DATE,
     slot: SLOT,
     position: { type: 'integer', minimum: 0 },
-    portion: { type: 'number', exclusiveMinimum: 0, maximum: 100 },
+    portion: PORTION,
     // An explicit null on `kcal_likely` clears the override — that is how a
     // pinned entry is released back to its meal or its analysis.
     kcal_min: NULLABLE_KCAL,
     kcal_likely: NULLABLE_KCAL,
     kcal_max: NULLABLE_KCAL,
-    note: { type: ['string', 'null'], maxLength: 500 },
+    // The same freeze and release, said as the button says it. Unlike a kcal
+    // edit it writes no correction row — see `applyPinPatch`.
+    pinned: { type: 'boolean' },
+    note: NOTE,
   },
 } as const;
 
@@ -89,12 +115,8 @@ export function assertLogDate(value: string): void {
   }
 }
 
-interface NewEntryBody extends ManualEntryInput {
-  source_type: 'manual';
-}
-
 /** One entry or many; the response mirrors whichever the client sent. */
-type PostEntriesBody = NewEntryBody | NewEntryBody[];
+type PostEntriesBody = NewEntryInput | NewEntryInput[];
 
 export function entryRoutes(app: FastifyInstance): void {
   app.post<{ Body: PostEntriesBody }>(
@@ -104,11 +126,17 @@ export function entryRoutes(app: FastifyInstance): void {
       const user = requireUser(request);
       const body: PostEntriesBody = request.body;
       const bulk = Array.isArray(body);
-      const inputs: NewEntryBody[] = bulk ? body : [body];
+      const inputs: NewEntryInput[] = bulk ? body : [body];
 
       for (const input of inputs) assertLogDate(input.log_date);
 
-      const rows = createManualEntries(app.db, user.id, inputs);
+      let rows;
+      try {
+        rows = createEntries(app.db, user.id, inputs);
+      } catch (error) {
+        if (error instanceof EntryRuleError) throw ApiError.badRequest(error.message);
+        throw error;
+      }
       const entries = resolveEntryRows(app.db, rows);
 
       void reply.status(201);

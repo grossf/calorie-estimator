@@ -453,3 +453,134 @@ and the 401 all returned the Stage 3 envelope.
 - `mealImpact()` still unwired (Stage 5); `listEntriesByRange()` still unused
   (Stage 8).
 - `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
+
+## Stage 5 — meals API
+
+**2026-08-24**
+
+### Built
+
+- `GET/POST /api/meals`, `GET/PATCH/DELETE /api/meals/:id`,
+  `GET /api/meals/:id/impact`. Routes in `src/http/routes/meals.ts`; rules in
+  `src/meals-service.ts` (`MealRuleError`, mirroring Stage 4's
+  `EntryRuleError`). DELETE archives.
+- `POST /api/entries` widened to `source_type: 'meal'` — `meal_id` + `portion`,
+  no kcal columns. `createManualEntries` became `createEntries` over a
+  discriminated `NewEntryInput` union.
+- `PATCH /api/entries/:id {pinned}` — freezes the current resolution into the
+  override columns, or clears them.
+- `resolveMealBases()` in `resolve-day.ts` — a meal's one-portion estimate,
+  resolved through `resolveEntry` rather than read off `manual_kcal`, so the
+  meals list and a day total cannot disagree.
+- `toApiMeal` / `toApiMealImpact` in `serialize.ts`.
+- 58 new tests (268 total) in `src/http/meals.test.ts`, written and run red
+  first — 52 red, 6 passing (the 401s and two schema rejections the existing
+  validation already covered).
+
+### Decided, and why
+
+- **`base_analysis_id` is accepted on POST and PATCH**, which spec §3 does not
+  list. §3 has POST analysing the description on create and PATCH taking
+  `reanalyze`; both need the Claude client, so neither exists yet. Without some
+  seam there is no way to create a meal carrying a *range* before Stage 6, and
+  the propagation contract this stage exists to prove is only interesting on a
+  range. It is also the seam Stage 6's confirm path will write through, so it is
+  not throwaway. `reanalyze` is deliberately absent from both schemas and
+  therefore 400s.
+- **`/impact`'s `date_range` spans the affected entries only**, not every entry
+  referencing the meal, and is `null` when nothing would move. The dialog quotes
+  the count and the range in one sentence — "changes 12 entries across
+  <range>" — so a range that included dates where nothing changes would describe
+  the wrong set. This changed `mealImpact()`, which Stage 2 wrote early; it also
+  gained a `user_id` filter it should have had.
+- **Pinning is `PATCH {pinned: true}`, not `PATCH {kcal_likely: <current>}`.**
+  The second would work and would write a `corrections` row with a delta of
+  zero on every pin. A correction says "your estimate was wrong"; a pin says
+  "leave this one alone". Sending both in one patch is a 400 rather than a
+  guess at which wins. Pinning an already-pinned entry is a no-op, because the
+  current resolution of a pinned entry *is* its override.
+- **A meal entry cannot carry kcal at creation.** The schema has no kcal fields
+  on the meal branch, so a POST cannot silently produce an entry that is pinned
+  from birth and will never track the meal. Pin it afterwards, on purpose.
+- **`POST /api/entries` is `oneOf` two `const`-discriminated branches** rather
+  than one object with an enum. It keeps `portion` off manual entries and kcal
+  off meal entries at the schema layer, and `source_type: 'analyzed'` matches
+  neither branch — so Stage 6 widens by adding a third rather than by loosening.
+- **Meals are resolved through `@kcal/core` even for the list view.** `kcal` on
+  `ApiMeal` is derived and never stored; "manual_kcal wins and resolves as a
+  point estimate" stays in one place. `resolveMealBases` takes the whole list so
+  it is one query, not N.
+
+### Guessed / flagged
+
+- **Logging an archived meal is a 400**, with the message pointing at
+  un-archiving. Nothing in the spec says so. Archiving is what DELETE does, so
+  letting a new entry reference an archived meal would make the delete look like
+  it had not happened; existing entries keep resolving through it, and an edit
+  to an archived meal still propagates (both tested).
+- **Un-archiving is `PATCH {archived: false}`.** No dedicated route, no spec
+  guidance.
+- **A meal that would become unresolvable is a 400 with a readable message**,
+  caught before the write. The CHECK constraint would otherwise surface as a
+  500.
+- **`base_analysis_id` pointing at another user's analysis is a 400 reading
+  "No analysis N."** Same message as a missing one — a meal create is not a way
+  to enumerate another user's analysis ids. Nothing in SQL enforces this:
+  `analyses.user_id` and `meals.user_id` are independent foreign keys.
+- **Invented bounds nobody specified:** meal `name` 1–120 chars, `description`
+  1–2000, `portion_label` ≤ 80, `manual_kcal` 0–1,000,000 (matching entries).
+- **`GET /api/meals?include_archived=` is the string `'true'`/`'false'`**, not a
+  boolean. Type coercion is off app-wide (Stage 4), so a query parameter arrives
+  as what it is; the enum is there so `=false` cannot read as "yes".
+- **`DELETE /api/meals/:id` returns `{meal}`, not `{ok: true}`** like
+  `/api/entries/:id`. The meal still exists after the call and the client needs
+  its new `archived` state, so returning it is more useful than a receipt.
+- One Stage 4 test changed: `it.each(['meal', 'analyzed'])('rejects source_type
+  %s')` lost its `'meal'` case, which is now valid and covered in
+  `meals.test.ts`.
+
+### Verified
+
+`npm test` 268 passed (58 new), `npm run typecheck` clean, `npm run lint` clean.
+Real listener on `:8097` (not `app.inject`), running the plan's verify step —
+one meal on three dates at portions 1 / 2 / 1 with the third pinned:
+
+```
+POST /meals          201 {"min":400,"likely":500,"max":700}
+GET /impact          200 {"affected_count":2,"pinned_count":1,
+                          "date_range":{"from":"2026-08-18","to":"2026-08-19"}}
+
+before the edit
+  2026-08-18  400/500/700       day 517 (364–669)
+  2026-08-19  800/1000/1400     day 1033 (729–1338)
+  2026-08-20  400/500/700       day 517 (364–669)  [pinned]
+
+PATCH /meals         200 {"min":500,"likely":600,"max":800}
+
+after the edit
+  2026-08-18  500/600/800       day 617 (464–769)
+  2026-08-19  1000/1200/1600    day 1233 (929–1538)
+  2026-08-20  400/500/700       day 517 (364–669)  [pinned]
+
+DELETE /meals        200 archived=true | history resolves: 600 | listed: 0
+                                                            | include_archived: 1
+re-log archived      400 bad_request — Meal 1 is archived. Restore it before…
+```
+
+Two days moved, the pinned one held, and portion 2 stayed portion 2 through the
+edit.
+
+### Gaps
+
+- **Analyses still have no HTTP surface**, so a meal carrying a range can only
+  be created by a client that already has an `analysis_id` — which today means
+  none. Stage 6 fixes this; the verify above inserted its two analyses through
+  the repositories before starting the server.
+- `POST /api/meals` does not analyse `description`, and `PATCH` has no
+  `reanalyze`. Both are Stage 6/7 and both currently 400 if sent.
+- No search on `GET /api/meals` — the list is unpaginated and name-ordered.
+  Stage 12's meals screen filters client-side, which is fine at 2–5 users.
+- Nothing warns on `PATCH /api/meals/:id`; `/impact` is a separate read the
+  client is expected to make first. Stage 12 owns the dialog.
+- `listEntriesByRange()` still unused (Stage 8).
+- `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).

@@ -21,6 +21,7 @@ import { ApiError } from './errors.ts';
 import { authRoutes } from './routes/auth.ts';
 import { dayRoutes } from './routes/days.ts';
 import { entryRoutes } from './routes/entries.ts';
+import { mealRoutes } from './routes/meals.ts';
 import { meRoutes } from './routes/me.ts';
 import { SESSION_COOKIE, decodeSession } from './session.ts';
 import { getUser, type UserRow } from '../repositories/users.ts';
@@ -121,6 +122,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(meRoutes, { prefix: '/api' });
   app.register(dayRoutes, { prefix: '/api' });
   app.register(entryRoutes, { prefix: '/api' });
+  app.register(mealRoutes, { prefix: '/api' });
 
   return app;
 }

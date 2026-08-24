@@ -191,11 +191,11 @@ isolation.
 
 ## Stage 5 — meals API
 
-- [ ] CRUD + archive-on-delete, `manual_kcal` meals creatable without an API call
-- [ ] `GET /api/meals/:id/impact` → `{affected_count, pinned_count, date_range}`
-- [ ] Meal entries with `portion`; pinning an entry (copy resolved values into the
+- [x] CRUD + archive-on-delete, `manual_kcal` meals creatable without an API call
+- [x] `GET /api/meals/:id/impact` → `{affected_count, pinned_count, date_range}`
+- [x] Meal entries with `portion`; pinning an entry (copy resolved values into the
       override columns)
-- [ ] Tests: edit a meal → totals change retroactively across dates; pinned entries
+- [x] Tests: edit a meal → totals change retroactively across dates; pinned entries
       unchanged; archived meals stay resolvable from history; impact counts correct
 
 **Verify:** create a meal, log it on three dates with different portions, edit the

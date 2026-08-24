@@ -27,18 +27,33 @@ import {
   type EntryRow,
 } from './repositories/entries.ts';
 import type { AnalysisRow } from './repositories/analyses.ts';
+import { getMeal } from './repositories/meals.ts';
 import type { LogDate, Slot } from './repositories/types.ts';
 import { loadResolutionContext, toEntryInput } from './resolve-day.ts';
 
-/** What `POST /api/entries` accepts in Stage 4. Widened in Stages 5 and 6. */
-export interface ManualEntryInput {
+interface EntryInputBase {
   log_date: LogDate;
   slot?: Slot | null;
+  note?: string | null;
+}
+
+/** A typed number. `portion` is absent on purpose — see `createEntries`. */
+export interface ManualEntryInput extends EntryInputBase {
+  source_type: 'manual';
   kcal_min?: number;
   kcal_likely: number;
   kcal_max?: number;
-  note?: string | null;
 }
+
+/** A reference to a meal, which is what makes a later meal edit reach it. */
+export interface MealEntryInput extends EntryInputBase {
+  source_type: 'meal';
+  meal_id: number;
+  portion?: number;
+}
+
+/** What `POST /api/entries` accepts as of Stage 5. Widened again in Stage 6. */
+export type NewEntryInput = ManualEntryInput | MealEntryInput;
 
 export interface EntryUpdate {
   log_date?: LogDate;
@@ -48,6 +63,8 @@ export interface EntryUpdate {
   kcal_min?: number | null;
   kcal_likely?: number | null;
   kcal_max?: number | null;
+  /** Copy the resolved values into the override columns, or release them. */
+  pinned?: boolean;
   note?: string | null;
 }
 
@@ -147,18 +164,62 @@ function naturalRange(db: Database, row: EntryRow): KcalRange | null {
 // ---------------------------------------------------------------------------
 
 /**
- * Manual entries only, appended to the end of their slot. A single typed number
- * is a point estimate (spec §1, "Partial overrides"): reading 350 off a wrapper
- * genuinely is certain, so `min = likely = max` rather than an invented band.
+ * The meal a `source_type: 'meal'` entry may reference.
+ *
+ * Archived meals are refused for *new* entries while existing ones keep
+ * resolving through them: archiving is what DELETE does, so logging a fresh
+ * entry against an archived meal would make the delete look like it had not
+ * happened. As with meals themselves, "not yours" and "does not exist" give the
+ * same message.
  */
-export function createManualEntries(
+function assertLoggableMeal(db: Database, userId: number, mealId: number): void {
+  const meal = getMeal(db, mealId);
+  if (meal === undefined || meal.user_id !== userId) {
+    throw new EntryRuleError(`No meal ${mealId}.`);
+  }
+  if (meal.archived === 1) {
+    throw new EntryRuleError(`Meal ${mealId} is archived. Restore it before logging it again.`);
+  }
+}
+
+/**
+ * Create entries, appended to the end of their slot.
+ *
+ * A manual entry's single typed number is a point estimate (spec §1, "Partial
+ * overrides"): reading 350 off a wrapper genuinely is certain, so
+ * `min = likely = max` rather than an invented band, and there is no `portion`
+ * to apply to a number that is already final.
+ *
+ * A meal entry stores no kcal at all. That is the whole propagation mechanism —
+ * it resolves through the meal on every read, so an edit to the meal reaches it
+ * retroactively, while its `portion` stays here and never propagates anywhere.
+ */
+export function createEntries(
   db: Database,
   userId: number,
-  inputs: readonly ManualEntryInput[],
+  inputs: readonly NewEntryInput[],
 ): EntryRow[] {
   return db.transaction(() => {
     return inputs.map((input) => {
       const slot = input.slot ?? null;
+      const common = {
+        user_id: userId,
+        log_date: input.log_date,
+        slot,
+        position: nextPosition(db, userId, input.log_date, slot),
+        note: input.note ?? null,
+      };
+
+      if (input.source_type === 'meal') {
+        assertLoggableMeal(db, userId, input.meal_id);
+        return createEntry(db, {
+          ...common,
+          source_type: 'meal',
+          meal_id: input.meal_id,
+          portion: input.portion ?? 1,
+        });
+      }
+
       const kcal = applyOverride(null, {
         likely: input.kcal_likely,
         ...(input.kcal_min === undefined ? {} : { min: input.kcal_min }),
@@ -166,15 +227,11 @@ export function createManualEntries(
       });
 
       return createEntry(db, {
-        user_id: userId,
-        log_date: input.log_date,
-        slot,
-        position: nextPosition(db, userId, input.log_date, slot),
+        ...common,
         source_type: 'manual',
         kcal_min: kcal.min,
         kcal_likely: kcal.likely,
         kcal_max: kcal.max,
-        note: input.note ?? null,
       });
     });
   })();
@@ -203,13 +260,65 @@ export function patchEntry(
     if (update.portion !== undefined) patch.portion = update.portion;
     if (update.note !== undefined) patch.note = update.note;
 
-    applyKcalPatch(db, userId, row, update, patch);
+    if (update.pinned === undefined) {
+      applyKcalPatch(db, userId, row, update, patch);
+    } else {
+      applyPinPatch(db, row, update, patch);
+    }
     updateEntry(db, entryId, patch);
 
     reposition(db, userId, row, update);
 
     return getEntry(db, entryId)!;
   })();
+}
+
+/**
+ * Pinning: freeze what the entry resolves to right now into its own columns, so
+ * a later meal edit cannot move it. Unpinning clears them and lets the meal (or
+ * the analysis) take over again.
+ *
+ * Deliberately **not** a correction. A correction says "your estimate was
+ * wrong"; a pin says "this one time it was different, leave my history alone",
+ * and folding the two together would put a delta of zero into the calibration
+ * data on every pin.
+ *
+ * Pinning the already-pinned is a no-op rather than an error, because the
+ * current resolution of a pinned entry *is* its override.
+ */
+function applyPinPatch(
+  db: Database,
+  row: EntryRow,
+  update: EntryUpdate,
+  patch: EntryPatch,
+): void {
+  if (
+    update.kcal_likely !== undefined ||
+    update.kcal_min !== undefined ||
+    update.kcal_max !== undefined
+  ) {
+    throw new EntryRuleError(
+      'Send either `pinned` or a kcal value, not both — a kcal override already pins the entry.',
+    );
+  }
+
+  if (row.source_type === 'manual') {
+    throw new EntryRuleError(
+      'A manual entry cannot be pinned or unpinned — its numbers are already its own.',
+    );
+  }
+
+  if (!update.pinned) {
+    patch.kcal_min = null;
+    patch.kcal_likely = null;
+    patch.kcal_max = null;
+    return;
+  }
+
+  const current = currentRange(db, { ...row, portion: update.portion ?? row.portion });
+  patch.kcal_min = current.min;
+  patch.kcal_likely = current.likely;
+  patch.kcal_max = current.max;
 }
 
 /**

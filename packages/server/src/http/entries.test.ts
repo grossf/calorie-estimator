@@ -210,12 +210,11 @@ describe('POST /api/entries', () => {
     expect(response.json().error.code).toBe('bad_request');
   });
 
-  it.each(['meal', 'analyzed'])('rejects source_type %s, which arrives in a later stage', async (
-    sourceType,
-  ) => {
+  // 'meal' became valid in Stage 5 and has its own tests in `meals.test.ts`.
+  it('rejects source_type analyzed, which arrives in a later stage', async () => {
     const response = await as(felix).post('/api/entries', {
       log_date: DAY,
-      source_type: sourceType,
+      source_type: 'analyzed',
       kcal_likely: 100,
     });
 
