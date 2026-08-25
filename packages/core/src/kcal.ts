@@ -63,7 +63,14 @@ export function scale(range: KcalRange, factor: number): KcalRange {
   };
 }
 
-function roundRange(range: KcalRange): KcalRange {
+/**
+ * Whole kcal. Exported because `scale` deliberately does not round, so every
+ * caller that wants a storable or displayable triple needs this immediately
+ * afterwards — including `@kcal/web`'s optimistic updates, which would
+ * otherwise have to write the `Math.round` themselves and put kcal arithmetic
+ * back outside this module (CLAUDE.md).
+ */
+export function roundRange(range: KcalRange): KcalRange {
   return {
     min: Math.round(range.min),
     likely: Math.round(range.likely),

@@ -9,6 +9,7 @@ export {
   pert,
   resolveEntry,
   rollingAverage,
+  roundRange,
   scale,
   sumMacros,
 } from './kcal.ts';

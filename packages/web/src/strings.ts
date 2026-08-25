@@ -37,6 +37,32 @@ export interface Strings {
   slots: Record<Slot, string>;
   /** Entries with no slot. Rendered last, as an unsorted group. */
   noSlot: string;
+
+  // --- Stage 10: editing ---------------------------------------------------
+  addManual: string;
+  repeatDay: string;
+  repeatFrom: string;
+  repeat: string;
+  editEntry: string;
+  newEntry: string;
+  slotField: string;
+  portionField: string;
+  kcalField: string;
+  noteField: string;
+  dateField: string;
+  pinField: string;
+  /** What the pin means, said once, next to the checkbox. */
+  pinHint: string;
+  /** The badge on a pinned row in the list. Short, because it sits inline. */
+  pinBadge: string;
+  save: string;
+  cancel: string;
+  add: string;
+  remove: string;
+  moveUp: string;
+  moveDown: string;
+  dismiss: string;
+  working: string;
 }
 
 export const STRINGS: Record<Locale, Strings> = {
@@ -65,6 +91,29 @@ export const STRINGS: Record<Locale, Strings> = {
       snack: 'Snack',
     },
     noSlot: 'Sonstiges',
+
+    addManual: 'kcal eintragen',
+    repeatDay: 'Tag wiederholen',
+    repeatFrom: 'Tag übernehmen von',
+    repeat: 'Übernehmen',
+    editEntry: 'Eintrag bearbeiten',
+    newEntry: 'Neuer Eintrag',
+    slotField: 'Mahlzeit',
+    portionField: 'Portion',
+    kcalField: 'kcal',
+    noteField: 'Notiz',
+    dateField: 'Datum',
+    pinField: 'Festhalten',
+    pinHint: 'Änderungen an der Mahlzeit wirken hier nicht mehr.',
+    pinBadge: 'fix',
+    save: 'Speichern',
+    cancel: 'Abbrechen',
+    add: 'Hinzufügen',
+    remove: 'Löschen',
+    moveUp: 'Nach oben',
+    moveDown: 'Nach unten',
+    dismiss: 'Schließen',
+    working: 'Wird gespeichert …',
   },
   en: {
     appName: 'Kcal',
@@ -91,6 +140,29 @@ export const STRINGS: Record<Locale, Strings> = {
       snack: 'Snack',
     },
     noSlot: 'Other',
+
+    addManual: 'Add kcal',
+    repeatDay: 'Repeat a day',
+    repeatFrom: 'Copy from',
+    repeat: 'Copy',
+    editEntry: 'Edit entry',
+    newEntry: 'New entry',
+    slotField: 'Meal',
+    portionField: 'Portion',
+    kcalField: 'kcal',
+    noteField: 'Note',
+    dateField: 'Date',
+    pinField: 'Pin',
+    pinHint: 'Edits to the meal will no longer reach this entry.',
+    pinBadge: 'pinned',
+    save: 'Save',
+    cancel: 'Cancel',
+    add: 'Add',
+    remove: 'Delete',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    dismiss: 'Dismiss',
+    working: 'Saving …',
   },
 };
 

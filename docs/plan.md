@@ -298,10 +298,12 @@ the app depends on it until the client is swapped in here.
 
 ## Stage 10 — Today, editing
 
-- [ ] Manual kcal entry; edit an entry (slot, portion, kcal, note); pin; delete
-- [ ] Drag or arrow reorder within a slot; move an entry to another day
-- [ ] "Repeat a day" picker → `copy-from`
-- [ ] Optimistic updates with rollback on error
+- [x] Manual kcal entry; edit an entry (slot, portion, kcal, note); pin; delete
+- [x] Drag or arrow reorder within a slot; move an entry to another day
+      (**arrows**, not drag — one thumb on a phone, and they send the same
+      dense index the server renumbers to)
+- [x] "Repeat a day" picker → `copy-from`
+- [x] Optimistic updates with rollback on error
 
 **Verify:** build a full day by hand in the browser, correct one entry, confirm the
 correction lands in the `corrections` table.

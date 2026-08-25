@@ -1182,3 +1182,162 @@ because React StrictMode double-invokes the effect in dev).
   analyse `description`, `PATCH` still has no `reanalyze`, `mode: 'meal'` still
   never written; the 502 path still has no HTTP-level test (Stage 6/7
   carry-overs).
+
+## Stage 10 — Today, editing
+
+**2026-08-25**
+
+### Built
+
+- `src/day.ts` — the optimistic day. `recomputeDay`, `removeEntry`,
+  `appendEntry`, `replaceEntry`, `draftManualEntry`, `optimisticEntry`,
+  `optimisticPatch`, `reorderInSlot`. **The frontend's first kcal arithmetic**,
+  and all of it through `@kcal/core`: `combineDay`, `sumMacros`,
+  `applyOverride`, `scale`, `roundRange`.
+- `src/useDay.ts` — the day controller: date, load, and the five mutations
+  (`addManual`, `patch`, `remove`, `move`, `repeatDay`), each one
+  snapshot → preview → write → **refetch**, rolling back to the snapshot on
+  failure.
+- `components/EntryEditor.tsx` (slot, portion, kcal, note, date, pin, delete),
+  `components/ManualEntryForm.tsx`, `components/RepeatDayPicker.tsx`.
+  `EntryList` rows became buttons with ↑/↓ beside them; `Today` is now layout
+  over `useDay`.
+- API client: `createEntry`, `patchEntry`, `deleteEntry`, `copyDay`. The stub
+  client records every mutation's arguments.
+- `@kcal/core` gained one export: **`roundRange`**. `scale` deliberately does
+  not round, so a caller wanting a displayable triple needs it immediately
+  after — without the export the web package would have written the
+  `Math.round` itself, which is exactly the inline kcal math CLAUDE.md forbids.
+- 79 new tests (678 total): `day.test.ts` (35), `useDay.test.ts` (23),
+  `screens/Today.edit.test.tsx` (21). Written before the modules existed;
+  `useDay.test.ts` and `Today.edit.test.tsx` were run red first (23 unresolved,
+  then 21 failing).
+
+### Decided, and why
+
+- **Every mutation ends in a `GET /api/days/:date`.** The optimistic layer only
+  has to be right for one round trip on a LAN, and the server is the only thing
+  that knows the renumbered positions, the rescaled macros, and whether a
+  `corrections` row was written. That is what lets the preview stay simple
+  enough to be obviously correct.
+- **A preview that cannot be right is not attempted.** `optimisticEntry`
+  returns **null** for an unpin and for a cleared override, because both restore
+  a number living in an `analyses` or `meals` row the client has never seen.
+  Those run with the row dimmed (`pendingIds`) instead of showing a guess that
+  would flicker. Same instinct as Stage 6's "a flagged proposal carries null
+  kcal": do not pre-fill with something invented.
+- **Macros are left to the refetch**, deliberately, and there is a test naming
+  it. After a kcal override the server scales them against the *one-portion*
+  base (Stage 1's log) — again a row the client does not hold. The macro line is
+  the quietest thing on the screen; being right one round trip later is
+  invisible, being wrong for the same beat would not be.
+- **`buildUpdate` sends only what changed, and it is exported and tested for its
+  own sake.** A `kcal_likely` the user did not touch writes a `corrections` row
+  with a delta of zero, and a stream of those from people opening a form and
+  closing it is exactly the noise that would ruin the calibration signal the
+  table exists to collect. Saving an unchanged editor sends **nothing at all**.
+- **A kcal edit and a pin toggle in one visit send only the kcal.** Sending both
+  is a 400 (`applyPinPatch`), and of the two the kcal carries the intent — it
+  pins the entry on its own.
+- **Arrows, not drag.** They work with one thumb, need no pointer choreography,
+  and send an *index* the server hands straight back (Stage 4 made positions
+  dense for exactly this). They are scoped to the slot and disabled at each end
+  of a group, so a move across slots is impossible by construction rather than
+  by validation.
+- **One mutation at a time**, gated on a `busyRef` rather than the `busy` state:
+  two taps in the same tick would both read the same stale state, and the second
+  would take its rollback snapshot mid-flight. At LAN latency the serialisation
+  is invisible.
+- **A failed write is a dismissible line, not a screen state.** The day below it
+  is still the day and still readable; only the load failure takes the screen.
+- **The editor is a fixed panel with `role="dialog"`, not a `<dialog>`.** Focus
+  trapping and the top layer are more than a five-field form needs.
+- **`log_date` is an `<input type="date">`**, which reads and writes exactly
+  `YYYY-MM-DD`. No `Date`, no zone, nothing to get wrong.
+
+### Got wrong / flagged
+
+- **An HTML `step` silently broke the whole form.** The portion input started as
+  `min="0.05" step="0.25"`, which makes `1` fail constraint validation — so
+  clicking Save fired no `submit` event at all, with no error anywhere. Four
+  tests timed out before the cause was found. Now `step="any"`; the server takes
+  any real portion above zero, so a step was never right.
+- **A `<label>` is named by everything inside it.** The pin checkbox's hint was
+  nested in its label, which made the accessible name the whole sentence and
+  broke `getByLabelText`. The hint is now a sibling.
+- **The client's portion scaling can differ from the server's by a kcal.** The
+  server scales the *analysis* by the new portion; the client scales the
+  already-rounded resolved value by the ratio of the portions. Only reachable on
+  a fractional portion, and only until the refetch lands. Documented in `day.ts`.
+- **Macro coverage is inferred from the flat fields.** On the wire "had a macros
+  object whose fields were all NULL" and "had no macros" are identical, so
+  `entryMacros` treats both as uncovered. That matches every row the system
+  actually produces (§4's schema gives an analysis all three; manual entries and
+  `manual_kcal` meals have none), and it is the wire limitation Stage 2's log
+  predicted would surface somewhere.
+- **Invented, nobody specified:** all the new copy in both locales; the `FIX` /
+  `pinned` badge on a pinned row (Stage 9's log flagged the missing affordance);
+  the ↑/↓ glyphs; deleting from inside the editor with **no confirmation step** —
+  the entry is one line of a food log and re-typing it is cheaper than a modal
+  on every delete.
+- The rollback message reads "Etwas ist schiefgelaufen." rather than "Keine
+  Verbindung zum Server." when the API dies **behind the Vite dev proxy**: the
+  proxy answers 500, so the browser sees an HTTP error rather than a failed
+  fetch. In the single-container deployment (spec §6) the same failure is a real
+  network error and reads correctly. Dev-only artefact; confirmed in the network
+  log during the verification below.
+
+### Verified
+
+`npm test` 678 passed (79 new), `npm run typecheck` clean, `npm run lint` clean,
+`npm run build:web` clean.
+
+Live browser run: the API on `:8094` over an **empty** database with
+`ADMIN_USER`/`ADMIN_PASSWORD` (the seed user still cannot log in — Stage 9's
+gap), Vite on `:5194` proxying to it. Plan Stage 10's verify step, in order:
+
+```
+add manual   350 "Handvoll Nüsse" snack    ≈350 kcal       point estimate, no band
+add manual   215 "Feierabendbier"  snack   ≈565 kcal
+(analyzed entry seeded over the API — the analyze UI is Stage 11)
+  Leberkässemmel 500/590/700               day 1158 (1057–1260)   hand-checked
+correct 590 -> 700 in the editor
+  entry became 593/700/831 + FIX badge     day 1269 (1148–1390)
+  macros rescaled 24/45/32 -> 28/53/38
+  corrections row:  entry 3, original 500/590/700 -> 700, v1.0
+reorder      Feierabendbier up             order swapped, day total unchanged
+move         Nüsse to 2026-08-24           day 919 — exactly 350 kcal left,
+                                           and 350 arrived on the 24th
+repeat a day copy 08-25 onto 08-24         appended: 3 entries, day 1269,
+                                           the pinned override copied verbatim
+delete       Feierabendbier                day 1054
+--- API stopped mid-session ---
+edit         350 -> 900                    preview shown, then rolled back to
+                                           350, day still 1054, dismissible
+                                           message; DB unchanged (entry 1 = 350)
+```
+
+Arrow scoping checked in the live DOM: the lone MITTAG entry has both arrows
+disabled, the first SNACK has only ↓, the last only ↑.
+
+### Gaps
+
+- **No analyze box and no meal picker**, so `/api/analyze` and meal entries are
+  still unreachable from the UI — Stages 11 and 12. Creating an analyzed entry
+  for the verification above needed two curl calls.
+- **The unpin path has no browser verification**, only unit and jsdom coverage:
+  reaching it needs a meal entry, which the UI cannot create yet.
+- No confirmation on delete, and no undo. Deliberate (above), but worth
+  revisiting once real data exists.
+- `pendingIds` only ever holds one id, since mutations are serialised. It is a
+  list so Stage 11's bulk confirm does not have to change the shape.
+- The editor does not offer `kcal_min`/`kcal_max` directly — only the centre,
+  which scales the band. Widening a range by hand is possible over the API and
+  not in the UI; nothing in spec §5 asks for it.
+- The seed user still cannot log in (`seed.ts` writes a hash nothing accepts).
+  Stage 9 carry-over, and it made this stage's verification start from an empty
+  database.
+- `findCachedAnalysis` (singular) still unused; `POST /api/meals` still does not
+  analyse `description`, `PATCH` still has no `reanalyze`, `mode: 'meal'` still
+  never written; the 502 path still has no HTTP-level test (Stage 6/7
+  carry-overs).

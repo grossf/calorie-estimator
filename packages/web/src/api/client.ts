@@ -10,7 +10,15 @@
  *   the clock reappearing one layer down.
  */
 
-import type { ApiDay, ErrorCode, LogDate, PublicUser } from './types.ts';
+import type {
+  ApiDay,
+  EntryUpdate,
+  ErrorCode,
+  LogDate,
+  NewEntryInput,
+  PublicUser,
+  ResolvedDayEntry,
+} from './types.ts';
 
 /** Same-origin in production (one process serves both) and in dev (Vite proxy). */
 const DEFAULT_BASE_URL = '/api';
@@ -96,6 +104,11 @@ export interface ApiClient {
   logout(): Promise<{ ok: boolean }>;
   getMe(): Promise<{ user: PublicUser }>;
   getDay(date: LogDate): Promise<ApiDay>;
+  createEntry(input: NewEntryInput): Promise<{ entry: ResolvedDayEntry }>;
+  patchEntry(id: number, update: EntryUpdate): Promise<{ entry: ResolvedDayEntry }>;
+  deleteEntry(id: number): Promise<{ ok: boolean }>;
+  /** "Repeat a day": appends `source`'s entries to `date`, never replaces. */
+  copyDay(date: LogDate, source: LogDate): Promise<ApiDay>;
 }
 
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {
@@ -159,6 +172,27 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
 
     getDay(date) {
       return request(`/days/${date}`);
+    },
+
+    // One entry at a time. The route also takes an array — that is Stage 11's
+    // bulk-confirm of an analyze run, and it answers with a different shape.
+    createEntry(input) {
+      return request('/entries', { method: 'POST', body: JSON.stringify(input) });
+    },
+
+    patchEntry(id, update) {
+      return request(`/entries/${id}`, { method: 'PATCH', body: JSON.stringify(update) });
+    },
+
+    deleteEntry(id) {
+      return request(`/entries/${id}`, { method: 'DELETE' });
+    },
+
+    copyDay(date, source) {
+      return request(`/days/${date}/copy-from`, {
+        method: 'POST',
+        body: JSON.stringify({ source_date: source }),
+      });
     },
   };
 }
