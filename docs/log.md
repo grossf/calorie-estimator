@@ -1024,3 +1024,161 @@ doing its job, visible in the output.
   `reanalyze`; `mode: 'meal'` is still never written (Stage 6/7 carry-over).
 - The 502 path still has no HTTP-level test (Stage 7 carry-over).
 - `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
+
+## Stage 9 — frontend shell + login + Today (read-only)
+
+**2026-08-25**
+
+### Built
+
+- `@kcal/web` workspace: Vite 7 + React 19 + TS, `packages/web/index.html`,
+  `vite.config.ts` (dev server on `:5173`, `host: true`, `/api` proxied to the
+  Fastify process, `KCAL_API_URL` to point it elsewhere). Root scripts
+  `npm run dev:web` and `npm run build:web`.
+- `src/api/client.ts` — the typed client. `createApiClient({baseUrl, fetch})`
+  plus a default instance; `login`, `logout`, `getMe`, `getDay`. Error envelopes
+  come back as `ApiClientError` carrying `status`, `code` and `details`.
+- `src/api/types.ts` — the wire types, **type-only re-exports from
+  `@kcal/server`** rather than hand-written copies.
+- `src/dates.ts` — `todayLogDate`, `addLogDays`, `toUtcDate`. The only clock read
+  in the system.
+- `src/format.ts`, `src/strings.ts`, `src/entries.ts`, `src/errors.ts` — display
+  formatting, de/en copy, slot grouping, error wording. No arithmetic.
+- `src/App.tsx` (auth gate), `src/screens/Login.tsx`, `src/screens/Today.tsx`,
+  `src/components/{DayHeader,EntryList,TargetRing}.tsx`, `src/styles.css`.
+- 109 new tests (599 total) across eight files, written and run red first —
+  eight files failing to resolve, then green. Screen tests use
+  `@testing-library/react` under jsdom, asked for per file with an
+  `@vitest-environment` docblock so the server suites keep the node default.
+
+### Decided, and why
+
+- **The wire types are imported from `@kcal/server`, not re-declared.**
+  `verbatimModuleSyntax` erases them, so nothing from the server — least of all
+  better-sqlite3 — reaches the bundle, and a changed response shape now breaks
+  `npm run typecheck` instead of drifting into a runtime surprise. The
+  re-exports all pass through `api/types.ts`, so decoupling later is one file.
+- **`todayLogDate` reads the *local* calendar fields**, never
+  `toISOString().slice(0, 10)`. That one line is the whole "client owns today"
+  rule: at 23:30 in Berlin the UTC date is still yesterday, and a late dinner
+  would land on the wrong day. Tested by moving `process.env.TZ` to UTC+14 and
+  UTC−11 and asserting the answer differs from the ISO string in both
+  directions. `addLogDays` uses a `Date.UTC` round-trip — constructed and read
+  in UTC, so the local zone never enters — rather than duplicating the server's
+  epoch-day arithmetic in a second package.
+- **The target ring is clamped and colourless.** `ringFraction` returns
+  `min(1, max(0, total / target))`, and there is a test asserting the arc's
+  class, stroke and dash offset are *identical* at 100% and 150%. Spec §5's "no
+  state change at 100%" is a product requirement, so it is a test rather than a
+  comment.
+- **A dead server is not a logged-out user.** `GET /api/me` failing with
+  `unauthorized` shows the login form; failing with anything else — including
+  the client's `status: 0`, which means no response at all — shows a retry.
+  Otherwise a phone off the LAN invites typing a password at nothing.
+  `invalid_credentials` is deliberately *not* treated as a lost session: it
+  belongs on the login form, `unauthorized` belongs to the gate.
+- **The macro line is hidden on `covered_kcal / total_kcal`, both from the macro
+  sum.** Stage 2's log warned that `macros.total_kcal` is the sum of the likely
+  values and is a different number from `totals.total`; there is a test naming
+  that distinction so a later refactor cannot quietly swap the denominator.
+- **Slot grouping and ordering happen on the client** (`groupBySlot`), sorted by
+  `position` then `id` and with the unslotted group last. The server already
+  returns them ordered; sorting again costs nothing and keeps the screen right
+  when Stage 10 starts mutating the array optimistically.
+- **The day header's forward arrow is not capped at today.** `log_date` is
+  explicit and the server takes any date; disabling it would be a rule nobody
+  asked for. A "Heute" button appears only when the screen is not on today.
+- **`module: ESNext` + `moduleResolution: bundler` in the web tsconfig**,
+  overriding the base config's `nodenext`. Vite resolves, not Node, and nodenext
+  brings CJS-interop rules that have nothing to do with a browser bundle. `tsc`
+  is `emitDeclarationOnly` into `dist-types/` so it never fights Vite over
+  `dist/`.
+
+### Guessed / flagged
+
+- **`@kcal/core` is a dependency and a project reference but has no runtime call
+  yet.** Nothing on a read-only Today screen needs kcal arithmetic — the API
+  arrives resolved. Rather than invent a use (a slot subtotal was considered and
+  rejected as scope), there is a test that imports the module at runtime and
+  checks both constants, so the wiring is proven now instead of at Stage 13.
+- **All UI copy is invented**, in both locales — the spec fixes screen content,
+  not wording. Locale defaults to German on the login screen, where there is no
+  user to ask yet.
+- **`P · C · F` stays literal in German too.** Spec §5 prescribes
+  `P 32 · C 48 · F 24 g`; `E / KH / F` would be the German convention. Left as
+  the spec has it; one line in `format.ts` if that reads wrong.
+- **Numbers follow the user's locale**, so a German day reads
+  `≈2.960 kcal (2.668–3.252)` where spec §5's example is
+  `≈2,050 kcal (1,870–2,230)`. The structure is the spec's; the separator is
+  `Intl`'s.
+- **`MACRO_COVERAGE_MIN = 0.5` is invented.** Spec §2 says "a minority of the
+  day" and names no number.
+- **The date heading goes through `Intl.DateTimeFormat`** on a UTC-constructed
+  date with `timeZone: 'UTC'`. That is the one `Date` in the display path; its
+  tests assert content and weekday rather than an exact string, because ICU
+  wording varies by platform.
+- **A pinned or overridden entry has no visual marker.** Nothing requires one
+  and there is no way to pin from the UI until Stage 10, which is where the
+  affordance belongs.
+- **`esbuild: { jsx: 'automatic' }` added to the root `vitest.config.ts`.** Web
+  test files are `.tsx` and sit outside that package's tsconfig `include`, so
+  esbuild is told how to transform them explicitly rather than left to infer it.
+  It only applies to files loaded as JSX; the server and core suites are
+  untouched.
+- **`jsdom` is a *root* devDependency**, not the web package's — npm nested it
+  under `packages/web/node_modules`, where Vitest, resolving from the repo root,
+  could not find it.
+- **iOS: only the viewport tag is in `index.html`.** Spec §6.1's Apple head
+  block and the 180×180 `apple-touch-icon.png` are Stage 15's checklist items
+  and were left there. Vite's hashed bundle filenames already satisfy that
+  stage's cache-busting half.
+
+### Verified
+
+`npm test` 599 passed (109 new), `npm run typecheck` clean, `npm run lint`
+clean, `npm run build:web` produces `index.html` plus hashed CSS/JS.
+
+Live run in a real browser: the API on `:8090` over a seeded database (the
+fixture user's placeholder hash replaced with a real Argon2id one, in a
+throwaway script — `seed.ts` still writes a hash nothing accepts), Vite on
+`:5199` proxying to it. Logged in, landed on today (2026-08-25, empty, ring
+showing `Ziel 2.400`), paged back to the seeded days and compared every number
+against `GET /api/days`:
+
+```
+            screen                              API
+2026-08-20  ≈2.960 kcal (2.668–3.252)           {"total":2960,"min":2668,"max":3252}
+            P 91 · C 215 · F 101 g              91 / 215 / 101, coverage 2170/2950
+            FRÜHSTÜCK Porridge 400 (320–500)
+            MITTAG    Leberkässemmel 570 (480–700)
+            ABEND     Schnitzel mit Pommes 1.200 (950–1.450)
+            SNACK     Handvoll Nüsse 350        manual point estimate, no band
+                      Feierabendbier × 2 430    meal manual_kcal 215 × 2
+2026-08-21  ≈1.256 kcal (1.118–1.394)           {"total":1256,"min":1118,"max":1394}
+            P 20 · C 92 · F 15 g                19.5 / 92 / 15, coverage 630/1250
+            Porridge × 1,5 600 (480–750)
+            SONSTIGES Pizza vom Lieferdienst    unslotted group renders last
+2026-08-22  ≈1.557 kcal (1.315–1.798)           {"total":1557,"min":1315,"max":1798}
+2026-08-19  Nichts geloggt.                     entries 0, totals 0
+```
+
+Console clean apart from the two expected pre-login 401s from `/api/me` (two
+because React StrictMode double-invokes the effect in dev).
+
+### Gaps
+
+- **Read-only.** No add, edit, delete, pin, reorder, copy-day, analyze box or
+  meals picker — Stages 10–12. The only mutating call the frontend makes is
+  logout.
+- **The seed user still cannot log in.** `seed.ts` writes
+  `!no-password-until-stage-3` and Stage 3 never came back for it. Anyone
+  repeating the verification above needs the same throwaway hash step, or an
+  empty DB and `ADMIN_USER`/`ADMIN_PASSWORD`.
+- No stats, meals or settings screens, so nothing yet consumes Stage 8's two
+  endpoints.
+- Web test files are excluded from `tsc -b`, like every other suite in the repo,
+  so the fixtures are typechecked but the tests themselves are not.
+- `findCachedAnalysis` (singular) still unused; `POST /api/meals` still does not
+  analyse `description`, `PATCH` still has no `reanalyze`, `mode: 'meal'` still
+  never written; the 502 path still has no HTTP-level test (Stage 6/7
+  carry-overs).

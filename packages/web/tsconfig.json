@@ -1,0 +1,22 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "./src",
+    // Vite owns `dist/`; `tsc -b` only type-checks and emits declarations, so
+    // the two never fight over the same directory.
+    "outDir": "./dist-types",
+    "emitDeclarationOnly": true,
+    "tsBuildInfoFile": "./dist-types/.tsbuildinfo",
+    // The base config is written for Node. A browser bundle needs the DOM, JSX,
+    // and Vite's resolution rules rather than Node's ESM/CJS interop.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"],
+  "references": [{ "path": "../core" }, { "path": "../server" }]
+}

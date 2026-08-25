@@ -86,7 +86,11 @@ built frontend as static files from the same process. No second service.
   `npm run typecheck` (`tsc -b`). `npm run lint:fix` autofixes.
 - API dev server: `npm run dev` (watch) / `npm run start`. Needs `SESSION_SECRET`
   (32+ chars) plus `ADMIN_USER`/`ADMIN_PASSWORD` on an empty DB, and either
-  `ANTHROPIC_API_KEY` or `KCAL_ANALYSIS=stub`. Web dev server: TBD (Stage 9)
+  `ANTHROPIC_API_KEY` or `KCAL_ANALYSIS=stub`.
+- Web dev server: `npm run dev:web` (Vite on `:5173`, `/api` proxied to
+  `http://127.0.0.1:8080` — override with `KCAL_API_URL`). Run the API too; it
+  is a separate process only in development. `npm run build:web` builds the
+  bundle Stage 15's image will serve.
 - Demo the kcal math: `npm run demo -w @kcal/core`
 - Seed a fixture DB: `npm run seed`; inspect a day: `npm run show-day 2026-08-20`
 - **Tune the prompt: `npm run tune`. This is the only command that spends

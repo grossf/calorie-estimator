@@ -283,13 +283,13 @@ the app depends on it until the client is swapped in here.
 
 ## Stage 9 — frontend shell + login + Today (read-only)
 
-- [ ] Vite + React + TS workspace importing `@kcal/core`; typed API client
-- [ ] Login screen, auth gate, logout
-- [ ] Today screen, read-only: date header with back/forward, entries grouped by
+- [x] Vite + React + TS workspace importing `@kcal/core`; typed API client
+- [x] Login screen, auth gate, logout
+- [x] Today screen, read-only: date header with back/forward, entries grouped by
       slot, `≈2,050 kcal (1,870–2,230)`, muted `P 32 · C 48 · F 24 g` line below,
       target ring only when `daily_target_kcal` is set — **and no state change at
       100%**, no colour flip, no fill celebration
-- [ ] The client computes today's date and sends it explicitly
+- [x] The client computes today's date and sends it explicitly
 
 **Verify:** `npm run dev`, log in, page through seeded days; numbers match the API.
 **Also:** fill in CLAUDE.md's `Dev server:` command.

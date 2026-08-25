@@ -16,12 +16,15 @@
     "demo": "npm run demo -w @kcal/core",
     "dev": "npm run build -w @kcal/core && node --watch packages/server/src/main.ts",
     "start": "npm run build -w @kcal/core && node packages/server/src/main.ts",
+    "dev:web": "npm run build -w @kcal/core && npm run dev -w @kcal/web",
+    "build:web": "npm run build -w @kcal/core && npm run build -w @kcal/web",
     "seed": "npm run build -w @kcal/core && node packages/server/src/seed.ts",
     "show-day": "npm run build -w @kcal/core && node packages/server/src/show-day.ts",
     "tune": "npm run build -w @kcal/core && node packages/server/src/tune.ts"
   },
   "devDependencies": {
     "@types/node": "^24.13.3",
+    "jsdom": "^29.1.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
   }
