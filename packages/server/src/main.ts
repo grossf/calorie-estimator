@@ -8,6 +8,8 @@
 
 import { openDatabase, resolveDatabasePath } from './db/connect.ts';
 import { migrate } from './db/migrate.ts';
+import { createAnalysisClient } from './analysis/factory.ts';
+import { hasSamplerDeterminism } from './analysis/models.ts';
 import { ensureFirstBootAdmin } from './auth/bootstrap.ts';
 import { buildApp } from './http/app.ts';
 
@@ -35,9 +37,28 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> 
   const migration = migrate(db);
   const firstBoot = await ensureFirstBootAdmin(db, env);
 
-  const app = buildApp({ db, sessionSecret });
+  // Built before `listen` so a missing key or an unreadable prompt file fails
+  // at boot rather than on the first meal somebody tries to log.
+  const analysisClient = createAnalysisClient(env);
+
+  const app = buildApp({ db, sessionSecret, analysisClient });
   app.log.info({ path, ...migration }, 'database ready');
   if (firstBoot.created) app.log.info({ username: firstBoot.user?.username }, 'created first admin');
+
+  app.log.info(
+    { model: analysisClient.model, promptVersion: analysisClient.promptVersion },
+    'analysis client ready',
+  );
+
+  // Spec §4 asks for this to be recorded when it happens: on a model without
+  // sampling parameters, `temperature: 0` is gone and the analyses cache is the
+  // only mechanism left holding "the same input always gives the same number".
+  if (!hasSamplerDeterminism(analysisClient.model)) {
+    app.log.warn(
+      { model: analysisClient.model },
+      'model does not accept temperature — determinism now rests on the analyses cache alone (spec §4); record this in docs/log.md',
+    );
+  }
 
   const close = () => {
     void app.close().then(() => {

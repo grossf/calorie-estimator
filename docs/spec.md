@@ -482,8 +482,38 @@ are *not* reliably enforced by the grammar — validate `min <= likely <= max`
 server-side and clamp if violated.
 
 **Prompt caching:** mark the system prompt block with `cache_control:
-{"type": "ephemeral"}`. It's ~1.5k tokens of anchors and gets reused on every
-call; cache hits bill at 10% of base input.
+{"type": "ephemeral"}`. Cache *hits* bill at 10% of base input — but on this
+app's model and traffic they will not happen, and the marker is sent because it
+is free and correct rather than because it pays.
+
+Two facts decide this, and both were measured rather than assumed:
+
+- **The prompt is too short to cache.** The v1.0 system prompt is ~840 tokens
+  (3,026 characters), not the ~1.5k this section originally claimed, and Haiku
+  4.5's minimum cacheable prefix is **4,096 tokens**. Below the minimum nothing
+  caches and *nothing errors* — `cache_creation_input_tokens` and
+  `cache_read_input_tokens` simply stay 0. The minimum is not monotonic across
+  generations (1,024 on Sonnet 5 / Opus 4.8, 2,048 on Opus 4.7, 4,096 on Opus
+  4.6/4.5 and Haiku 4.5), so it has to be checked per model, not assumed to fall
+  over time.
+- **Crossing that threshold on purpose would cost more, not less.** Ephemeral
+  entries live 5 minutes. Two to five people logging meals hours apart means
+  almost every call is a cache *write* (~1.25× base input), not a read. A
+  4,096-token prompt would bill ~5,120 effective input tokens on a typical call
+  against today's 840 — roughly 6× worse. Prompt caching pays for bursty,
+  high-frequency traffic; this is the opposite of that.
+
+**So: never grow the anchor list to reach a cache threshold.** Grow it when §8's
+tuning shows the estimates need it. If that incidentally carries the prompt past
+4,096 tokens, caching switches on with no code change and the result is roughly a
+wash — still mostly cold writes at this call volume.
+
+The mechanism that actually controls cost here is the **`analyses` cache in §1**,
+and it is strictly better than prompt caching for this access pattern: a repeated
+input costs *nothing at all*, forever, rather than 10% of input inside a 5-minute
+window. At Haiku 4.5 rates a single-item analyze is ~$0.002, which puts the whole
+analysis bill near a dollar a month — small enough that clarity beats optimisation
+everywhere in this section.
 
 ### System prompt (v1.0)
 

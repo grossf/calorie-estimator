@@ -85,10 +85,19 @@ built frontend as static files from the same process. No second service.
 - Lint/typecheck: `npm run lint` (ESLint 10 flat config, not type-aware) and
   `npm run typecheck` (`tsc -b`). `npm run lint:fix` autofixes.
 - API dev server: `npm run dev` (watch) / `npm run start`. Needs `SESSION_SECRET`
-  (32+ chars) plus `ADMIN_USER`/`ADMIN_PASSWORD` on an empty DB. Web dev server:
-  TBD (Stage 9)
+  (32+ chars) plus `ADMIN_USER`/`ADMIN_PASSWORD` on an empty DB, and either
+  `ANTHROPIC_API_KEY` or `KCAL_ANALYSIS=stub`. Web dev server: TBD (Stage 9)
 - Demo the kcal math: `npm run demo -w @kcal/core`
 - Seed a fixture DB: `npm run seed`; inspect a day: `npm run show-day 2026-08-20`
+- **Tune the prompt: `npm run tune`. This is the only command that spends
+  money** — one API call per line of `fixtures/logs.txt`, no cache in front of
+  it. `KCAL_ANALYSIS=stub npm run tune` is a free dry run that exercises the
+  harness against fixtures and tunes nothing.
+
+`KCAL_ANALYSIS` selects the estimator: unset means the real client and a missing
+`ANTHROPIC_API_KEY` is a boot failure, not a fall back to the stub. Stub numbers
+are indistinguishable from estimates once they are in a food log, so that
+asymmetry is deliberate.
 
 ## Working agreement
 

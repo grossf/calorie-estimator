@@ -17,12 +17,35 @@ export {
   type AnalysisResult,
   type RawAnalysisItem,
 } from './analysis/client.ts';
+export {
+  ANALYSIS_MAX_TOKENS,
+  ClaudeClient,
+  DEFAULT_MODEL,
+  DEFAULT_PROMPT_VERSION,
+  REQUEST_TIMEOUT_MS,
+  buildRequest,
+  type BuildRequestOptions,
+  type ClaudeClientOptions,
+  type MessagesTransport,
+} from './analysis/claude-client.ts';
+export { createAnalysisClient, type AnalysisClientKind } from './analysis/factory.ts';
+export {
+  MODEL_CAPABILITIES,
+  UNKNOWN_MODEL_CAPABILITIES,
+  capabilitiesFor,
+  hasSamplerDeterminism,
+  type ModelCapabilities,
+} from './analysis/models.ts';
 export { hashText, normaliseText } from './analysis/normalise.ts';
+export { loadSystemPrompt, promptsDir } from './analysis/prompt.ts';
+export { ANALYSIS_OUTPUT_SCHEMA } from './analysis/schema.ts';
 export {
   STUB_FIXTURES,
   STUB_MODEL,
   STUB_PROMPT_VERSION,
   StubClient,
+  recordingsToFixtures,
+  type AnalysisRecording,
   type StubClientOptions,
 } from './analysis/stub-client.ts';
 export {

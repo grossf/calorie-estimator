@@ -186,6 +186,29 @@ export interface StubClientOptions {
   promptVersion?: string;
 }
 
+/**
+ * One input and what the real model said about it — what `npm run tune` writes
+ * out, and the format `fixtures/recordings/<prompt_version>.json` holds.
+ */
+export interface AnalysisRecording {
+  text: string;
+  items: RawAnalysisItem[];
+}
+
+/**
+ * Turn tune's recordings into a corpus the stub can answer from.
+ *
+ * This is how the hand-written fixtures above get replaced by real recordings
+ * without the stub learning to read files or the tests learning to depend on
+ * one. Keys are normalised by the constructor, so a recording of
+ * "  Currywurst mit Pommes.  " also answers tomorrow's sloppier re-typing.
+ */
+export function recordingsToFixtures(
+  recordings: readonly AnalysisRecording[],
+): Record<string, RawAnalysisItem[]> {
+  return Object.fromEntries(recordings.map((recording) => [recording.text, recording.items]));
+}
+
 export class StubClient implements AnalysisClient {
   readonly model: string;
   readonly promptVersion: string;

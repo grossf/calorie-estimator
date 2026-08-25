@@ -1,0 +1,40 @@
+# Tuning inputs for `npm run tune` (spec §8, step 1).
+#
+# One log per line. Blank lines and lines starting with `#` are ignored.
+#
+# ---------------------------------------------------------------------------
+# THESE ARE PLACEHOLDERS. REPLACE THEM.
+# ---------------------------------------------------------------------------
+#
+# Spec §8 is explicit that the tuning set has to be *real*: "Not invented
+# examples — write down what you actually ate over three or four days, in the
+# exact sloppy phrasing you'd use at 11pm." The lines below are invented, which
+# makes them useful for checking that the harness runs and useless for deciding
+# whether the prompt is any good. Invented logs are written in the phrasing you
+# *think* you use, and the whole failure mode being tuned against is the gap
+# between that and what you actually type.
+#
+# Aim for 15-20 lines, and include the awkward ones on purpose: the restaurant
+# meal you barely remember, the "handful of something", the multi-item dump,
+# the one where you forgot to mention a drink.
+#
+# Score each result in this order — segmentation, then centre, then width — and
+# fix in the same order. Segmentation errors are instruction problems; centre
+# errors are usually a missing portion anchor; width errors are calibration
+# language. Bump `prompt_version` on every change and re-run the whole set.
+
+Leberkässemmel und ein Kaffee
+zwei Brötchen mit Butter und Marmelade
+Döner mit allem
+Currywurst mit Pommes und eine Cola
+eine Handvoll Chips
+Schnitzel mit Pommes beim Griechen, war ein Riesenteller
+morgens nur Kaffee, mittags Salat mit Hähnchen, abends zwei Bier
+irgendwas mit Nudeln und Tomatensoße
+Müsli mit Joghurt
+ein Stück Kuchen bei Oma
+Pizza Salami, ganze
+Butterbrezel
+Reste von gestern, so ein halber Teller Auflauf
+Weißwurst mit süßem Senf und eine Brezel
+abends Chips und Schokolade vorm Fernseher

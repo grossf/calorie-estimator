@@ -33,7 +33,7 @@ export default tseslint.config(
   },
   {
     // Demos and CLIs exist to print things.
-    files: ['**/demo.ts', '**/seed.ts', '**/show-day.ts', '**/main.ts'],
+    files: ['**/demo.ts', '**/seed.ts', '**/show-day.ts', '**/main.ts', '**/tune.ts'],
     rules: { 'no-console': 'off' },
   },
   {

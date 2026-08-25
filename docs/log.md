@@ -729,3 +729,152 @@ The second analyze reused analyses 1 and 2 and wrote run 2 with `cache_hit=1`;
   the reason `prompt_version` is stored at all (spec §1). Not scoped to a stage.
 - `listEntriesByRange()` still unused (Stage 8).
 - `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
+
+## Stage 7 — real Claude client + prompt tuning harness
+
+**2026-08-24**
+
+### Built
+
+- `prompts/v1.0.md` — spec §4's system prompt, byte-identical to spec lines
+  491–546 (checked with `diff`). The file **is** the prompt: no front matter, no
+  markdown wrapper, nothing to strip, because any parsing rule between the file
+  and the request is a way for the two to drift.
+- `src/analysis/models.ts` — the capability table, keyed on model ID:
+  `temperature`, `effort`, `thinkingOnByDefault`. Plus `hasSamplerDeterminism()`,
+  which is the predicate spec §4's "record it in docs/log.md if the model is
+  swapped" rule actually needs.
+- `src/analysis/schema.ts` — §4's output schema for `output_config.format`.
+- `src/analysis/prompt.ts` — loads `prompts/<version>.md`, `KCAL_PROMPTS_DIR`
+  override for Stage 15's image layout.
+- `src/analysis/claude-client.ts` — `buildRequest()` (pure) + `ClaudeClient`
+  (`AnalysisClient`). `@anthropic-ai/sdk` 0.120.
+- `src/analysis/factory.ts` — `KCAL_ANALYSIS` selects stub vs. real.
+- `src/tune.ts` + `fixtures/logs.txt` — `npm run tune`.
+- 69 new tests (404 total) in `src/analysis/claude-client.test.ts`, written and
+  run red first. None of them touch the network.
+
+### Decided, and why
+
+- **Request building is a pure function**, separate from the client. The failure
+  this stage is ordered around is not a bad estimate, it is a **400** — a
+  parameter Haiku 4.5 requires and Sonnet 5 rejects, discovered after
+  `CLAUDE_MODEL` was swapped. `buildRequest` is therefore fully testable without
+  a key, and the swap-to-`claude-sonnet-5` case is a test rather than a hope.
+- **An unknown model gets the empty capability set.** A permissive default takes
+  the app down on a model swap; a conservative one costs determinism on a model
+  nobody has configured yet and shows up as a missing `temperature` rather than
+  a 400.
+- **`mode` is not sent to the model.** It decides caching, not wording. Batch
+  items are stored under their own `item_text` hash and served back to later
+  *single* requests (spec §1), so a prompt that differed by mode would hand out
+  answers produced under an instruction the asking request never used. Tested:
+  `single` and `batch` build byte-identical requests.
+- **A missing `ANTHROPIC_API_KEY` is a boot failure, not a fall back to the
+  stub.** A stub standing in silently does not fail — it writes hand-written
+  fixture numbers into a real food log, where nothing distinguishes them from
+  estimates and no query can find them afterwards. `KCAL_ANALYSIS=stub` is the
+  explicit opt-in.
+- **`effort: 'low'` only where thinking would otherwise run unasked** (the
+  Claude 5 family). Not sent on Haiku 4.5, where it errors; not sent on Opus
+  4.7/4.8, which run thinking-off by default anyway. Lowering effort is the
+  documented way to avoid reasoning cost — disabling thinking has its own
+  failure modes.
+- **`stop_reason: 'max_tokens'` and `'refusal'` both throw before parsing.** A
+  truncated grammar-constrained response is invalid JSON at best and a
+  plausible-looking half-day at worst; there is a test asserting the truncated
+  case is refused *even when the partial happens to parse*.
+- **CRLF is normalised out of the prompt on load.** Caching is a byte-exact
+  prefix match, and a Windows checkout must not produce a different system block
+  from a Linux container for the same `prompt_version`.
+- **`AnalysisUnavailableError` gained an `ErrorOptions` parameter** so the
+  underlying network error survives as `cause`. The 502 path is the one place
+  where the real failure is upstream and worth keeping in the log.
+- **`npm run tune` has a free dry-run mode** (`KCAL_ANALYSIS=stub`), with a
+  three-line banner and no recordings written. It is how the harness itself gets
+  verified without spending anything; recording stub output back into the stub
+  corpus would be circular and would poison it.
+
+### Got wrong / flagged
+
+- **Spec §4's prompt-caching claim does not hold on the spec's own model, and
+  the plan's verify step for it cannot pass.** §4 says the system prompt is
+  "~1.5k tokens" and that marking it `ephemeral` means "cache hits bill at 10%
+  of base input". Measured, `prompts/v1.0.md` is 3,026 characters ≈ **840
+  tokens**, and **Haiku 4.5's minimum cacheable prefix is 4,096 tokens** (the
+  minimum is not monotonic across generations: 1,024 on Sonnet 5 / Opus 4.8,
+  2,048 on Opus 4.7, 4,096 on Opus 4.6/4.5 and Haiku 4.5). Below the minimum
+  nothing caches and **nothing errors** — `cache_creation_input_tokens` and
+  `cache_read_input_tokens` simply stay 0. So plan Stage 7's "verify
+  `cache_read_input_tokens > 0` on the second run in a batch" is unreachable
+  today, not because of a bug but because the prompt is too short.
+  The marker is sent anyway, exactly as §4 says: it is free and it cannot error.
+  **Resolved at the end of the stage — see below.**
+- **The user message wording is invented.** Spec §3 fixes the API body and §4
+  fixes the system prompt, but nothing specifies the user turn. It is currently
+  `User locale: <de|en>\n\n<raw text>` — locale because spec §1 calls it a
+  "prompt hint", raw text because the prompt is written for prose. Worth
+  revisiting during §8 tuning; it is inside the cache key's blast radius in the
+  sense that changing it changes every answer, so it needs a `prompt_version`
+  bump like any other prompt edit.
+- **`REQUEST_TIMEOUT_MS = 60_000` is invented.** The SDK default is ten minutes,
+  which is not a latency anyone waits through holding a phone. Retries are left
+  at the SDK default of 2.
+- **`temperature: 0` on Haiku 4.5 is confirmed from current API documentation,
+  not from a live call.** No `ANTHROPIC_API_KEY` and no `ant` credentials were
+  available in this environment, so **nothing in this stage has been run against
+  the real API** — the client is exercised entirely through an injected
+  transport. The first real call will be the user's, via `npm run tune`.
+- `fixtures/logs.txt` ships 15 **invented** German logs and a comment block
+  saying so at length. §8 is explicit that the tuning set has to be real; the
+  placeholders exist so the harness runs, and they are useless for deciding
+  whether the prompt is any good.
+
+### Gaps
+
+- **The §8 tuning loop has not been run**, so `prompt_version` is still `v1.0`
+  by assumption and no anchor has been checked against reality. That is the
+  user's to run and needs 15–20 real logs first.
+- `fixtures/recordings/` does not exist yet — the first real `npm run tune`
+  creates it. Until then `StubClient` still answers from Stage 6's hand-written
+  anchors, and `recordingsToFixtures()` is tested but has no real corpus to load.
+- `POST /api/meals` still does not analyse `description` and `PATCH` has no
+  `reanalyze`, so `mode: 'meal'` is still never written to `analysis_runs`. The
+  client it needed now exists; this was left out because it is on no stage's
+  checklist.
+- The 502 path now has a thrower but still no HTTP-level test — `analyze.test.ts`
+  runs on the stub, which cannot fail. A test injecting a failing client into
+  `buildApp` would close it.
+- `findCachedAnalysis` (singular) still unused; `listEntriesByRange()` still
+  unused (Stage 8).
+- `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).
+
+### Resolved after the stage report — prompt caching is not pursued
+
+The caching finding above was put to the user as a product call. Decision:
+**amend §4, keep the marker, and never grow the prompt to reach a threshold.**
+
+What settled it was costing the alternative rather than just noting it was
+possible. Ephemeral cache entries live 5 minutes; 2–5 people logging meals hours
+apart means nearly every call is a cache *write* at ~1.25× base input, not a
+read. So a 4,096-token prompt would bill ~5,120 effective input tokens against
+today's 840 — **~6× worse**. "Cross the threshold and caching turns on" reads
+like a saving and is a pessimisation at this traffic. Prompt caching pays for
+bursty, high-frequency workloads; a home food log is the opposite.
+
+The scale also argues against spending any more thought on it: a single-item
+analyze is ~$0.002 on Haiku 4.5, so the whole analysis bill is around a dollar a
+month, and the caching question was worth maybe $0.45 of that. `npm run tune`
+over 15 logs costs roughly three cents — the "only stage that spends money"
+framing is accurate but easy to over-read.
+
+The mechanism that actually controls cost here is the `analyses` cache from §1,
+which is *better* than prompt caching for this pattern: a repeat costs nothing at
+all, permanently, rather than 10% of input inside a 5-minute window. It already
+works and is tested (Stage 6).
+
+Changed: spec §4's caching paragraph now carries the measurements, the per-model
+minimums, and the "never grow the anchors to reach a threshold" rule; plan Stage
+7's verify item is closed as dropped rather than deferred. Anchor growth during
+§8 tuning remains driven by estimate quality alone — if it incidentally crosses
+4,096 tokens, that is a wash, not a win.

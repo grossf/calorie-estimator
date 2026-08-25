@@ -229,22 +229,32 @@ The only stage that spends money. Can be pulled forward to just after Stage 1 if
 you want to run the §8 tuning loop while the backend is being built — nothing in
 the app depends on it until the client is swapped in here.
 
-- [ ] `prompts/v1.0.md` — the §4 system prompt, verbatim, in the repo
-- [ ] `ClaudeClient`: `output_config.format` with the §4 schema,
+- [x] `prompts/v1.0.md` — the §4 system prompt, verbatim, in the repo
+- [x] `ClaudeClient`: `output_config.format` with the §4 schema,
       `cache_control: {type: 'ephemeral'}` on the system block, `max_tokens: 4000`,
       `stop_reason` check, capture of input/output/cache-read tokens and latency
-- [ ] Confirm the exact model ID (`claude-haiku-4-5`, undated) and that
-      `temperature: 0` is accepted on it
-- [ ] **Capability lookup keyed on model ID**, not an unconditional parameter list:
+- [x] Confirm the exact model ID (`claude-haiku-4-5`, undated) and that
+      `temperature: 0` is accepted on it — confirmed against current API
+      documentation and encoded in the capability table; **not yet confirmed by a
+      live call**, since no `ANTHROPIC_API_KEY` was available
+- [x] **Capability lookup keyed on model ID**, not an unconditional parameter list:
       `temperature` only for models that accept it (Haiku 4.5, 4.6 generation),
       omitted on 4.7+; no `output_config.effort` on Haiku 4.5 — it errors there.
       Test that a `CLAUDE_MODEL` swap to `claude-sonnet-5` builds a valid request
       rather than a 400
-- [ ] `npm run tune` — runs `fixtures/logs.txt` through the current prompt, prints a
+- [x] `npm run tune` — runs `fixtures/logs.txt` through the current prompt, prints a
       per-input table (segmentation, likely, range width, confidence), and records
       raw responses into the stub's fixture corpus
-- [ ] Verify `cache_read_input_tokens > 0` on the second run in a batch
-- [ ] Wire `CLAUDE_MODEL` / `ANTHROPIC_API_KEY`; env flag selects stub vs. real
+- [x] ~~Verify `cache_read_input_tokens > 0` on the second run in a batch~~ —
+      **dropped deliberately; not a deferred task.** It cannot pass on
+      `claude-haiku-4-5`: the minimum cacheable prefix is 4,096 tokens, the v1.0
+      prompt is ~840, and below the minimum nothing caches and nothing errors.
+      Chasing it would also be a pessimisation — at this traffic (a few calls a
+      day, 5-minute TTL) almost every call is a cache *write*, so a 4,096-token
+      prompt bills ~6× today's effective input. Spec §4 amended with the
+      measurements and the reasoning; the marker is still sent because it is free
+      and correct. `npm run tune` prints the running total and explains the zero.
+- [x] Wire `CLAUDE_MODEL` / `ANTHROPIC_API_KEY`; env flag selects stub vs. real
 - [ ] **Then: the §8 loop is yours to run** — collect 15–20 real logs, score
       segmentation → centre → width, fix in that order, bump `prompt_version` on
       every change, re-run the whole set

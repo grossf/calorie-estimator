@@ -65,8 +65,8 @@ export interface AnalysisClient {
  * here, and the user's text is worth keeping so they can retry.
  */
 export class AnalysisUnavailableError extends Error {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'AnalysisUnavailableError';
   }
 }
