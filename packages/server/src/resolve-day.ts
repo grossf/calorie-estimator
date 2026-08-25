@@ -23,7 +23,11 @@ import {
 import type { Database } from 'better-sqlite3';
 
 import { getAnalysesByIds, type AnalysisRow } from './repositories/analyses.ts';
-import { listEntriesByDay, type EntryRow } from './repositories/entries.ts';
+import {
+  listEntriesByDay,
+  listEntriesByRange,
+  type EntryRow,
+} from './repositories/entries.ts';
 import { getMealsByIds, type MealRow } from './repositories/meals.ts';
 import type { LogDate, Slot, SourceType } from './repositories/types.ts';
 
@@ -230,9 +234,8 @@ export function resolveEntryRow(db: Database, row: EntryRow): ResolvedDayEntry {
   return resolveEntryRows(db, [row])[0]!;
 }
 
-export function resolveDay(db: Database, userId: number, date: LogDate): ResolvedDay {
-  const resolved = resolveRows(db, listEntriesByDay(db, userId, date));
-
+/** One day's worth of already-resolved rows, combined. The only caller of `combineDay`. */
+function combineResolvedRows(date: LogDate, resolved: readonly ResolvedRow[]): ResolvedDay {
   const ranges: KcalRange[] = resolved.map(({ entry }) => ({
     min: entry.kcal_min,
     likely: entry.kcal_likely,
@@ -249,4 +252,41 @@ export function resolveDay(db: Database, userId: number, date: LogDate): Resolve
     totals: combineDay(ranges),
     macros: sumMacros(contributions),
   };
+}
+
+export function resolveDay(db: Database, userId: number, date: LogDate): ResolvedDay {
+  return combineResolvedRows(date, resolveRows(db, listEntriesByDay(db, userId, date)));
+}
+
+/**
+ * Every **logged** day in a range, resolved in one pass.
+ *
+ * A day with no entries is absent from the map rather than present as a zero:
+ * stats fills those gaps with null (spec §2), and the only way to keep that
+ * honest is for "no row" and "a day totalling nothing" to stay distinguishable
+ * all the way through. A logged day whose entries happen to sum to 0 kcal is
+ * still in here, which is exactly the distinction.
+ *
+ * Two queries for the whole range, not two per day — the resolution context is
+ * loaded once across every row a month touches.
+ */
+export function resolveDays(
+  db: Database,
+  userId: number,
+  from: LogDate,
+  to: LogDate,
+): Map<LogDate, ResolvedDay> {
+  const rows = listEntriesByRange(db, userId, from, to);
+  const loaded = loadResolutionContext(db, rows);
+
+  const byDate = new Map<LogDate, ResolvedRow[]>();
+  for (const row of rows) {
+    const day = byDate.get(row.log_date) ?? [];
+    day.push(toResolvedRow(row, loaded));
+    byDate.set(row.log_date, day);
+  }
+
+  return new Map(
+    [...byDate].map(([date, resolved]) => [date, combineResolvedRows(date, resolved)]),
+  );
 }

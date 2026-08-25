@@ -108,19 +108,37 @@ export function listEntriesByDay(db: Database, userId: number, date: LogDate): E
     .all(userId, date) as EntryRow[];
 }
 
+/**
+ * Every entry for a user, optionally bounded by `log_date`. Both bounds are
+ * inclusive and either may be left open — the export takes a whole history when
+ * no range is given, and `log_date` is a stored string, so the comparison is
+ * lexicographic and needs no date parsing.
+ */
+export function listEntries(
+  db: Database,
+  userId: number,
+  bounds: { from?: LogDate | null; to?: LogDate | null } = {},
+): EntryRow[] {
+  const conditions = ['user_id = @user_id'];
+  if (bounds.from != null) conditions.push('log_date >= @from');
+  if (bounds.to != null) conditions.push('log_date <= @to');
+
+  return db
+    .prepare(
+      `SELECT * FROM entries
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY log_date, ${SLOT_ORDER}, position, id`,
+    )
+    .all({ user_id: userId, from: bounds.from ?? null, to: bounds.to ?? null }) as EntryRow[];
+}
+
 export function listEntriesByRange(
   db: Database,
   userId: number,
   from: LogDate,
   to: LogDate,
 ): EntryRow[] {
-  return db
-    .prepare(
-      `SELECT * FROM entries
-       WHERE user_id = ? AND log_date >= ? AND log_date <= ?
-       ORDER BY log_date, ${SLOT_ORDER}, position, id`,
-    )
-    .all(userId, from, to) as EntryRow[];
+  return listEntries(db, userId, { from, to });
 }
 
 export function updateEntry(db: Database, id: number, patch: EntryPatch): EntryRow | undefined {

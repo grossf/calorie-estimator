@@ -5,7 +5,9 @@ import {
   RANGE_TO_SD_DIVISOR,
   UnresolvableEntryError,
   applyOverride,
+  averageDays,
   combineDay,
+  periodDelta,
   pert,
   resolveEntry,
   rollingAverage,
@@ -609,5 +611,84 @@ describe('sumMacros', () => {
   it('treats a missing individual macro as zero but still counts the entry as covered', () => {
     const got = sumMacros([{ likely: 500, macros: { proteinG: 20, carbsG: null, fatG: null } }]);
     expect(got).toMatchObject({ proteinG: 20, carbsG: 0, fatG: 0, coveredKcal: 500 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// averageDays
+// ---------------------------------------------------------------------------
+
+describe('averageDays', () => {
+  it('averages the means and the sigmas, skipping gaps', () => {
+    const got = averageDays([{ mean: 2000, sd: 100 }, null, { mean: 2400, sd: 200 }]);
+    expect(got).toMatchObject({ mean: 2200, sd: 150, total: 2200, min: 2050, max: 2350 });
+  });
+
+  it('does not root-sum-square the sigmas', () => {
+    const got = averageDays([
+      { mean: 2000, sd: 100 },
+      { mean: 2000, sd: 200 },
+    ])!;
+    expect(got.sd).toBeCloseTo(150, 10);
+    expect(got.sd).not.toBeCloseTo(Math.sqrt(100 ** 2 + 200 ** 2) / 2, 3);
+  });
+
+  it('a period with no logged days is null, not zero', () => {
+    expect(averageDays([null, null])).toBeNull();
+    expect(averageDays([])).toBeNull();
+  });
+
+  it('a gap does not drag the average down', () => {
+    const withGap = averageDays([{ mean: 2000, sd: 100 }, null])!;
+    const without = averageDays([{ mean: 2000, sd: 100 }])!;
+    expect(withGap.mean).toBe(without.mean);
+  });
+
+  it('is what rollingAverage computes over each window', () => {
+    const series: Array<DayStat | null> = [
+      { mean: 2000, sd: 100 },
+      null,
+      { mean: 2400, sd: 200 },
+      { mean: 1600, sd: 300 },
+    ];
+    const rolled = rollingAverage(series, 3);
+    expect(rolled[2]).toEqual(averageDays(series.slice(0, 3)));
+    expect(rolled[3]).toEqual(averageDays(series.slice(1, 4)));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// periodDelta
+// ---------------------------------------------------------------------------
+
+describe('periodDelta', () => {
+  it('reports the change against the previous period', () => {
+    const got = periodDelta({ mean: 2200, sd: 150 }, { mean: 2000, sd: 100 })!;
+    expect(got.kcal).toBeCloseTo(200, 10);
+    expect(got.pct).toBeCloseTo(10, 10);
+  });
+
+  it('is negative when the period came in lower', () => {
+    const got = periodDelta({ mean: 1800, sd: 100 }, { mean: 2000, sd: 100 })!;
+    expect(got.kcal).toBeCloseTo(-200, 10);
+    expect(got.pct).toBeCloseTo(-10, 10);
+  });
+
+  it('is null when either side has no logged days - a gap is not a change', () => {
+    expect(periodDelta({ mean: 2000, sd: 100 }, null)).toBeNull();
+    expect(periodDelta(null, { mean: 2000, sd: 100 })).toBeNull();
+    expect(periodDelta(null, null)).toBeNull();
+  });
+
+  it('leaves pct null rather than dividing by a zero baseline', () => {
+    const got = periodDelta({ mean: 2000, sd: 100 }, { mean: 0, sd: 0 })!;
+    expect(got.kcal).toBeCloseTo(2000, 10);
+    expect(got.pct).toBeNull();
+  });
+
+  it('ignores the sigmas - it compares centres', () => {
+    const a = periodDelta({ mean: 2200, sd: 10 }, { mean: 2000, sd: 900 })!;
+    const b = periodDelta({ mean: 2200, sd: 900 }, { mean: 2000, sd: 10 })!;
+    expect(a).toEqual(b);
   });
 });

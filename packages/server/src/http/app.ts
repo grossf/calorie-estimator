@@ -24,6 +24,7 @@ import { dayRoutes } from './routes/days.ts';
 import { entryRoutes } from './routes/entries.ts';
 import { mealRoutes } from './routes/meals.ts';
 import { meRoutes } from './routes/me.ts';
+import { statsRoutes } from './routes/stats.ts';
 import { SESSION_COOKIE, decodeSession } from './session.ts';
 import type { AnalysisClient } from '../analysis/client.ts';
 import { StubClient } from '../analysis/stub-client.ts';
@@ -137,6 +138,7 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(entryRoutes, { prefix: '/api' });
   app.register(mealRoutes, { prefix: '/api' });
   app.register(analyzeRoutes, { prefix: '/api' });
+  app.register(statsRoutes, { prefix: '/api' });
 
   return app;
 }

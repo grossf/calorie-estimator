@@ -209,6 +209,14 @@ export function getAnalysesByIds(db: Database, ids: readonly number[]): Analysis
   return rows.map((row) => hydrate(row)!);
 }
 
+/** Every analysis a user owns, for the export. Ordered by id, which is chronological. */
+export function listAnalyses(db: Database, userId: number): AnalysisRow[] {
+  const rows = db
+    .prepare('SELECT * FROM analyses WHERE user_id = ? ORDER BY id')
+    .all(userId) as RawAnalysisRow[];
+  return rows.map((row) => hydrate(row)!);
+}
+
 export function listAnalysesByRun(db: Database, runId: number): AnalysisRow[] {
   const rows = db
     .prepare('SELECT * FROM analyses WHERE run_id = ? ORDER BY id')

@@ -878,3 +878,149 @@ minimums, and the "never grow the anchors to reach a threshold" rule; plan Stage
 7's verify item is closed as dropped rather than deferred. Anchor growth during
 §8 tuning remains driven by estimate quality alone — if it incidentally crosses
 4,096 tokens, that is a wash, not a win.
+
+## Stage 8 — stats & export API
+
+**2026-08-25**
+
+### Built
+
+- `GET /api/stats?from=&to=` and `GET /api/export?format=json&from=&to=`, both
+  in `src/http/routes/stats.ts`. Rules in `src/stats-service.ts` and
+  `src/export-service.ts`; serialisation in `serialize.ts` (`toApiStats`,
+  `toApiExport`).
+- `@kcal/core` gained **`averageDays`** (average the means, average the σs, skip
+  nulls, null if nothing was logged) and **`periodDelta`** (`{kcal, pct}`, null
+  when either side is unlogged). `rollingAverage` is now `averageDays` over each
+  trailing window — same behaviour, one definition of "average a range of days".
+- `src/http/dates.ts` gained calendar arithmetic: `addDays`, `daysBetween`,
+  `weekdayIndex` (0 = Monday), `eachLogDate`. Integer arithmetic via Hinnant's
+  `days_from_civil`; still no `Date`, still no clock.
+- `resolveDays(db, userId, from, to)` in `resolve-day.ts` — every **logged** day
+  in a range, two queries for the whole range. A day with no entries is absent
+  from the map, which is what keeps "unlogged" and "logged, summed to 0"
+  distinguishable all the way to the response.
+- `listEntries(db, userId, {from?, to?})` in the entries repository;
+  `listEntriesByRange` is now a thin call to it (finally used, per Stage 2's
+  note). `listAnalyses(db, userId)` for the export.
+- 86 new tests (490 total): 10 in `core/src/kcal.test.ts`, 36 in
+  `src/http/dates.test.ts`, 40 in `src/http/stats.test.ts`. Written and run red
+  first.
+
+### Decided, and why
+
+- **The stats range is read wider than it is reported.** Two windows extend
+  before `from`: the trailing 7-day average needs the 6 preceding days, and the
+  period comparison needs the preceding period of the same length. Both are
+  loaded in the same pass and neither appears as a row. Without the first, the
+  rolling line at the left edge of every chart is an average of one day
+  pretending to be an average of seven — worst exactly where a user starts
+  reading it.
+- **`granularity` is rejected, not ignored.** Spec §3 lists
+  `granularity=day|week|month`; nothing spec §5 draws in v1 needs anything but
+  daily rows, so it is unimplemented. Answering `granularity=month` with daily
+  rows would be a silently wrong answer, so the query schema is
+  `additionalProperties: false` and it 400s. **This is a deviation from spec §3
+  and the spec has not been amended** — it is a narrowing the plan already made
+  (Stage 8's checklist says `?from=&to=`), not a disagreement about design.
+- **A gap is null in four separate places** and it is the same decision each
+  time: day rows, rolling windows, weekday buckets, period averages. A logged
+  day whose entries sum to 0 kcal is *not* null and is tested, because that is
+  the distinction a "days with no entries are null, not 0" rule actually turns
+  on.
+- **The weekday index is Monday-first.** The users are German; a Sunday-first
+  week would put the weekend at both ends of spec §5's bar chart.
+- **Weekday buckets count logged days, not entries.** Two entries on one Monday
+  is one Monday.
+- **The export's range filters entries only.** Meals, analyses and corrections
+  come whole. A meal is not a thing that happened on a date, and a correction's
+  `created_at` is a *timestamp* — filtering on it would mean deciding which
+  `log_date` a UTC instant belongs to, which is the one piece of reasoning this
+  system does nowhere. Dumping the library whole also makes a ranged export
+  self-contained: every `meal_id` and `analysis_id` an exported entry names
+  resolves from inside the same file, including the analysis a meal is based on,
+  which no entry points at directly. Tested.
+- **Archived meals are exported.** An export is a backup; the archived half of
+  the library is what history resolves through.
+- **The export carries whole `analyses` rows**, `detail_score` / `input_hash` /
+  `prompt_version` included, none of which v1 displays. Spec §0.1 principle 5 is
+  "store more than you display", which only pays off if the dump carries it too.
+- **`period.delta.pct` is rounded to one decimal**, and is null rather than
+  infinite when the previous period averaged zero. One decimal is as fine a
+  distinction as an estimate good to ±30% can carry.
+
+### Guessed / flagged
+
+- **`MAX_RANGE_DAYS = 366`, invented.** The response carries a row per day
+  logged or not, so an unbounded range is an unbounded response. A year covers
+  every v1 view with room to spare; a two-year comparison would need it raised.
+- **The response shape is invented** — spec §3 names the route and its
+  parameters and nothing else. `{from, to, daily_target_kcal, days[],
+  weekdays[], period{previous, delta}}`; `days[].rolling_7` is named for its
+  window so a 14-day line could be added beside it rather than replacing it.
+- **`rolling_7` is non-null on an unlogged day** when the trailing window
+  contains logged ones — the line continues across a gap while the bar does not.
+  That is a chart decision made here rather than in Stage 13; if it reads wrong
+  on screen, it is one line to null out.
+- **`exported_at` is a wall-clock timestamp.** Not a `log_date` and never used
+  as one, but it is the one clock read in either endpoint.
+- **`analysis_runs` are not exported**, so an exported analysis's `run_id`
+  dangles. Spec §3's list is "entries, meals, analyses, corrections" and
+  `raw_response` would multiply the file size by the size of every raw model
+  response. Flagged rather than decided: if the export is ever used to *restore*
+  rather than to read, runs have to come with it.
+- **`period.previous` is the immediately preceding window of the same length**,
+  by calendar days rather than by "the previous calendar month". A 30-day
+  request compares against the 30 days before it, which is not the same as
+  August against July.
+- `GET /api/export` returns a JSON body, not a file download — no
+  `Content-Disposition`. Stage 14 owns the download button and can add it there.
+
+### Verified
+
+`npm test` 490 passed (86 new), `npm run typecheck` clean, `npm run lint` clean.
+Real listener on `:8095` (not `app.inject`), a month of meal + analyzed entries
+with every third day unlogged, plus one logged day inside the previous period:
+
+```
+GET /api/stats?from=2026-08-03&to=2026-09-01   200
+  2026-08-03  Mo  2   1737 (1483–1991)   rolling 1818 (1691–1945)
+  2026-08-05  Mi  0        —             rolling 1597 (1451–1742)
+  …
+weekday pattern   Mo n=4 1432 · Di n=3 1270 · Mi n=2 1268 · Do n=3 1464
+                  Fr n=3 1498 · Sa n=2 1595 · So n=3 1494
+period            days 30, logged 20, avg 1432 (1231–1632)
+                  previous 2026-07-04..2026-08-02, logged 1, avg 1900
+                  delta {"kcal":-468,"pct":-24.6}
+
+GET /api/days/2026-08-03   day view {"total":1737,"min":1483,"max":1991}
+                           stats row {"total":1737,"min":1483,"max":1991}
+                           by hand   {"total":1737,"min":1483,"max":1991}
+                           macros equal: true
+
+a week nobody logged       200  all-null days: true  average: null  delta: null
+400s                       missing from/to · backwards range · 2026-02-30 ·
+                           367 days · granularity=month · format=csv
+
+GET /api/export            200  entries 41  meals 1  analyses 21  corrections 0
+                           contains 'password': false
+?from=&to= one day         entries 2 (all on that date), meals still 1,
+                           analyses still 21
+```
+
+The first day's rolling average (1818) is higher than the day itself (1737)
+because the window reaches back to the logged day before `from` — the preload
+doing its job, visible in the output.
+
+### Gaps
+
+- Nothing consumes either endpoint; Stage 13's stats screen and Stage 14's
+  export button are the first callers. Both response shapes are therefore
+  unexercised by a real client.
+- No pagination or streaming on `/api/export`: a year of logging is a few
+  hundred KB of JSON, built in memory. Fine at this scale, wrong at any other.
+- `findCachedAnalysis` (singular) still unused.
+- `POST /api/meals` still does not analyse `description`; `PATCH` still has no
+  `reanalyze`; `mode: 'meal'` is still never written (Stage 6/7 carry-over).
+- The 502 path still has no HTTP-level test (Stage 7 carry-over).
+- `CLAUDE.md` → Commands: web dev server still TBD (Stage 9).

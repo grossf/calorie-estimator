@@ -265,12 +265,16 @@ the app depends on it until the client is swapped in here.
 
 ## Stage 8 — stats & export API
 
-- [ ] `GET /api/stats?from=&to=` → daily rows (three kcal numbers, macros +
+- [x] `GET /api/stats?from=&to=` → daily rows (three kcal numbers, macros +
       coverage, entry count), null for unlogged days
-- [ ] Rolling average, weekday buckets and period deltas computed via `@kcal/core`
-- [ ] `GET /api/export?format=json&from=&to=` — entries with resolved values,
+- [x] Rolling average, weekday buckets and period deltas computed via `@kcal/core`
+      (`averageDays` and `periodDelta`, added here; `rollingAverage` re-expressed
+      over the first). `granularity` from spec §3 is **not** accepted — 400, not
+      silently daily — since nothing in spec §5's v1 screens buckets by week or
+      month
+- [x] `GET /api/export?format=json&from=&to=` — entries with resolved values,
       meals, analyses, corrections
-- [ ] Tests: 30 seeded days with deliberate gaps; assert rolling average skips
+- [x] Tests: 30 seeded days with deliberate gaps; assert rolling average skips
       gaps, weekday buckets match hand calculations, export round-trips
 
 **Verify:** seed a month, hit both endpoints, eyeball the JSON.

@@ -98,3 +98,15 @@ export interface MacroContribution {
   likely: number;
   macros: Macros | null;
 }
+
+/**
+ * A period's change against the one before it. `pct` is null when the previous
+ * period averaged zero — there is no percentage against nothing, and printing
+ * one would be inventing a number.
+ */
+export interface PeriodDelta {
+  /** Change in the mean, in kcal. Negative when the period came in lower. */
+  kcal: number;
+  /** The same change as a percentage of the previous period, or null. */
+  pct: number | null;
+}

@@ -17,6 +17,7 @@ import type {
   MacroTotals,
   Macros,
   MealBase,
+  PeriodDelta,
   ResolutionContext,
   ResolvedEntry,
   SourceType,
@@ -314,13 +315,49 @@ export function combineDay(ranges: readonly KcalRange[]): DayTotal {
 }
 
 /**
- * Trailing rolling average over a series of days, one output per input day.
+ * Average a set of days into one mean/σ pair, or null if none of them was
+ * logged.
  *
  * Averages the σs rather than root-sum-squaring them: independent-error
  * averaging would shrink the band by √N, and a systematic estimation bias
- * persists across days rather than cancelling. Unlogged days are null and are
- * skipped, never averaged in as zero — a day you did not log is not a day you
- * did not eat. A window containing no logged day is itself null.
+ * persists across days rather than cancelling — which is the same reason
+ * CORRELATION_FACTOR exists. Unlogged days are null and are skipped, never
+ * averaged in as zero: a day you did not log is not a day you did not eat.
+ *
+ * This is the primitive under every average in the system — the rolling line,
+ * the weekday buckets and the period summary all come through here, so they
+ * cannot disagree about what averaging a range of days means.
+ */
+export function averageDays(days: readonly (DayStat | null)[]): DayTotal | null {
+  let meanSum = 0;
+  let sdSum = 0;
+  let count = 0;
+
+  for (const day of days) {
+    if (day == null) continue;
+    meanSum += day.mean;
+    sdSum += day.sd;
+    count++;
+  }
+
+  if (count === 0) return null;
+
+  const mean = meanSum / count;
+  const sd = sdSum / count;
+  return {
+    mean,
+    sd,
+    total: Math.round(mean),
+    min: Math.round(mean - sd),
+    max: Math.round(mean + sd),
+  };
+}
+
+/**
+ * Trailing rolling average over a series of days, one output per input day.
+ *
+ * Each window is `averageDays` over the trailing `window` entries, so gaps are
+ * skipped and a window containing no logged day is itself null.
  */
 export function rollingAverage(
   series: readonly (DayStat | null)[],
@@ -330,31 +367,26 @@ export function rollingAverage(
     throw new RangeError(`rollingAverage window must be a positive integer, got ${window}`);
   }
 
-  return series.map((_, i) => {
-    let meanSum = 0;
-    let sdSum = 0;
-    let count = 0;
+  return series.map((_, i) => averageDays(series.slice(Math.max(0, i - window + 1), i + 1)));
+}
 
-    for (let j = Math.max(0, i - window + 1); j <= i; j++) {
-      const day = series[j];
-      if (day == null) continue;
-      meanSum += day.mean;
-      sdSum += day.sd;
-      count++;
-    }
+/**
+ * A period's change against the previous one, comparing centres.
+ *
+ * Null when either side has no logged days: a period nobody logged is not a
+ * drop to zero, and reporting it as one would be both wrong and the
+ * judgemental affect spec §5 forbids. The σs are deliberately ignored —
+ * "you averaged 200 kcal more" is a statement about the middle, and the two
+ * periods' bands are already displayed beside it.
+ */
+export function periodDelta(
+  current: DayStat | null,
+  previous: DayStat | null,
+): PeriodDelta | null {
+  if (current == null || previous == null) return null;
 
-    if (count === 0) return null;
-
-    const mean = meanSum / count;
-    const sd = sdSum / count;
-    return {
-      mean,
-      sd,
-      total: Math.round(mean),
-      min: Math.round(mean - sd),
-      max: Math.round(mean + sd),
-    };
-  });
+  const kcal = current.mean - previous.mean;
+  return { kcal, pct: previous.mean === 0 ? null : (kcal / previous.mean) * 100 };
 }
 
 /**

@@ -67,20 +67,37 @@ export { ensureFirstBootAdmin, type FirstBootResult } from './auth/bootstrap.ts'
 export { hashPassword, verifyPassword } from './auth/password.ts';
 
 export { buildApp, requireUser, type AppOptions } from './http/app.ts';
-export { LOG_DATE_PATTERN, isValidLogDate } from './http/dates.ts';
+export {
+  LOG_DATE_PATTERN,
+  addDays,
+  daysBetween,
+  eachLogDate,
+  isValidLogDate,
+  weekdayIndex,
+} from './http/dates.ts';
 export { ApiError, type ErrorCode, type ErrorEnvelope } from './http/errors.ts';
 export {
   toApiAnalyzeResult,
   toApiDay,
+  toApiExport,
   toApiMeal,
   toApiMealImpact,
   toApiProposal,
+  toApiStats,
   toPublicUser,
   type ApiAnalyzeResult,
   type ApiDay,
+  type ApiExport,
+  type ApiExportedAnalysis,
+  type ApiMacroTotals,
   type ApiMeal,
   type ApiMealImpact,
+  type ApiPeriodAverage,
   type ApiProposal,
+  type ApiStats,
+  type ApiStatsDay,
+  type ApiTriple,
+  type ApiWeekdayBucket,
   type PublicUser,
 } from './http/serialize.ts';
 export {
@@ -95,6 +112,7 @@ export { main } from './main.ts';
 export {
   loadResolutionContext,
   resolveDay,
+  resolveDays,
   resolveEntryRow,
   resolveEntryRows,
   resolveMealBase,
@@ -130,3 +148,21 @@ export {
   type MealUpdate,
   type NewMealInput,
 } from './meals-service.ts';
+
+export {
+  MAX_RANGE_DAYS,
+  ROLLING_WINDOW_DAYS,
+  computeStats,
+  type PeriodAverage,
+  type PeriodSummary,
+  type Stats,
+  type StatsDay,
+  type WeekdayBucket,
+} from './stats-service.ts';
+
+export {
+  buildExport,
+  type ExportBounds,
+  type ExportBundle,
+  type ExportedMeal,
+} from './export-service.ts';
